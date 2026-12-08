@@ -1,0 +1,75 @@
+@import "tailwindcss";
+
+/* A warm, calm palette. Deliberately no red anywhere: nothing here is ever "overdue". */
+@theme {
+  --color-paper: #fbf8f3;
+  --color-surface: #ffffff;
+  --color-sunken: #f4efe7;
+  --color-ink: #2b2622;
+  --color-muted: #6b625a;
+  --color-faint: #8a8178;
+  --color-line: #e9e1d6;
+  --color-sage: #4f7a63;
+  --color-sage-strong: #3f6551;
+  --color-sage-ink: #ffffff;
+  --color-sage-soft: #e6efe9;
+  --color-warm: #9a6326;
+  --color-warm-soft: #f6ebdc;
+  --color-heart: #b4536a;
+  --color-heart-soft: #f7e6ea;
+
+  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-paper: #1c1a17;
+    --color-surface: #26231f;
+    --color-sunken: #211e1b;
+    --color-ink: #ede7df;
+    --color-muted: #b3a99e;
+    --color-faint: #8f867c;
+    --color-line: #3a352f;
+    --color-sage: #8fbfa3;
+    --color-sage-strong: #a6cfb6;
+    --color-sage-ink: #14211a;
+    --color-sage-soft: #2d3a32;
+    --color-warm: #e0b07a;
+    --color-warm-soft: #3a2f22;
+    --color-heart: #e79aac;
+    --color-heart-soft: #3b2a2f;
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    color-scheme: light dark;
+  }
+  body {
+    @apply bg-paper text-ink font-sans antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 3px solid color-mix(in oklab, var(--color-sage) 45%, transparent);
+    outline-offset: 2px;
+  }
+  dialog::backdrop {
+    background: rgb(20 18 16 / 0.45);
+    backdrop-filter: blur(2px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rise {
+    animation: rise 0.25s ease-out both;
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+}

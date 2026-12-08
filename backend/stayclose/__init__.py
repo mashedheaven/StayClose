@@ -1,0 +1,1 @@
+"""StayClose backend."""

@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{ og_title }} · StayClose</title>
+  <meta name="description" content="{{ og_description }}">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#fbf8f3">
+  <meta property="og:title" content="{{ og_title }}">
+  <meta property="og:description" content="{{ og_description }}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="StayClose">
+  <meta property="og:image" content="{{ base_url }}/og-invite.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <style nonce="{{ nonce }}">
+    :root {
+      --bg: #fbf8f3; --surface: #ffffff; --text: #2b2622; --muted: #6b625a; --faint: #8a8178;
+      --accent: #4f7a63; --accent-ink: #ffffff; --accent-soft: #e6efe9; --border: #e9e1d6;
+      --warm: #b9772f;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1c1a17; --surface: #26231f; --text: #ede7df; --muted: #b3a99e; --faint: #8f867c;
+        --accent: #8fbfa3; --accent-ink: #14211a; --accent-soft: #2d3a32; --border: #3a352f;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg); color: var(--text); }
+    body {
+      font: 16px/1.55 ui-sans-serif, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      padding: max(24px, env(safe-area-inset-top)) 16px 40px;
+      -webkit-font-smoothing: antialiased;
+    }
+    main { max-width: 480px; margin: 0 auto; }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; color: var(--accent);
+             letter-spacing: .01em; margin-bottom: 28px; }
+    .brand svg { width: 26px; height: 26px; }
+    h1 { font-family: ui-serif, "New York", Georgia, serif; font-weight: 600; font-size: 1.85rem;
+         line-height: 1.2; margin: 0 0 12px; letter-spacing: -.01em; }
+    h2 { font-size: 1rem; margin: 0 0 8px; }
+    p { margin: 0 0 12px; }
+    .lede { color: var(--muted); font-size: 1.05rem; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
+            padding: 20px; margin: 20px 0; }
+    .rhythm { display: flex; gap: 10px; align-items: baseline; }
+    .rhythm strong { color: var(--accent); }
+    ul.see { margin: 0 0 4px; padding-left: 0; list-style: none; }
+    ul.see li { padding-left: 26px; position: relative; margin: 6px 0; color: var(--muted); }
+    ul.see li::before { position: absolute; left: 0; top: 0; }
+    ul.yes li::before { content: "✓"; color: var(--accent); font-weight: 700; }
+    ul.no li::before { content: "✕"; color: var(--faint); }
+    label { display: block; font-weight: 600; font-size: .95rem; margin: 14px 0 6px; }
+    input, select {
+      width: 100%; font: inherit; color: var(--text); background: var(--bg);
+      border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; min-height: 48px;
+    }
+    input:focus, select:focus, button:focus-visible { outline: 3px solid var(--accent-soft);
+      outline-offset: 1px; border-color: var(--accent); }
+    button {
+      font: inherit; font-weight: 650; border-radius: 999px; border: 0; cursor: pointer;
+      min-height: 48px; padding: 12px 20px;
+    }
+    .primary { width: 100%; margin-top: 18px; background: var(--accent); color: var(--accent-ink); }
+    .secondary { width: 100%; margin-top: 10px; background: var(--accent-soft); color: var(--text); }
+    .ghost { background: transparent; color: var(--muted); padding: 10px 4px; min-height: 44px; }
+    .fine { font-size: .85rem; color: var(--faint); margin-top: 10px; }
+    .or { text-align: center; color: var(--faint); margin: 18px 0 6px; font-size: .9rem; }
+    .note { background: var(--accent-soft); border-radius: 12px; padding: 12px 14px; }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .row form { margin: 0; }
+    .spaced { margin-top: 16px; }
+    .flush { margin: 0; }
+    a { color: var(--accent); }
+    footer { margin-top: 32px; font-size: .85rem; color: var(--faint); text-align: center; }
+    footer a { color: var(--faint); }
+  </style>
+</head>
+<body>
+<main>
+  <div class="brand" aria-label="StayClose">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="12" cy="16" r="8" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="20" cy="16" r="8" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>
+    StayClose
+  </div>
+
+  {% if state == "valid" %}
+    <h1>{{ inviter }} would like to stay close with you</h1>
+    <p class="lede">StayClose is a gentle way to keep in touch with the people who matter. No feeds,
+      no streaks, no pressure. Every so often it reminds you both to say hello.</p>
+
+    <div class="card">
+      <div class="rhythm"><span>Suggested rhythm:</span> <strong>{{ rhythm }}</strong></div>
+      <p class="fine">If you pick a different rhythm, you'll both use the slower one.</p>
+    </div>
+
+    <div class="card">
+      <h2>What {{ inviter }} will see</h2>
+      <ul class="see yes">
+        <li>Whether you're “Open to hearing from you” or “Slow to reply right now” (you can turn this off)</li>
+        <li>A one-line life update, if you write one</li>
+        <li>Catch-ups either of you logs together</li>
+      </ul>
+      <h2 class="spaced">What stays private</h2>
+      <ul class="see no">
+        <li>Your private notes, or anyone else you stay close with</li>
+        <li>When you were last online, or whether you've read anything</li>
+        <li>That you paused, left or blocked: neither of you is ever told</li>
+      </ul>
+    </div>
+
+    {% if message %}<p class="note" role="alert">{{ message }}</p>{% endif %}
+
+    {% if viewer %}
+      <form method="post" action="/i/{{ token }}/accept">
+        <label for="rhythm">How close are you?</label>
+        <select id="rhythm" name="rhythm">
+          {% for o in options %}<option value="{{ o.days }}" {% if o.selected %}selected{% endif %}>{{ o.label }}: {{ o.describe }}</option>{% endfor %}
+        </select>
+        {% if reconnecting %}
+          <p class="fine">“{{ reconnecting }}” is already in your circle. Your notes and catch-ups carry over.</p>
+        {% endif %}
+        {% if link_options %}
+          <label for="link">Already in your circle?</label>
+          <select id="link" name="link_contact_id">
+            <option value="">Add {{ inviter }} as someone new</option>
+            {% for c in link_options %}<option value="{{ c.id }}">That's my “{{ c.display_name }}”</option>{% endfor %}
+          </select>
+        {% endif %}
+        <button class="primary" type="submit">Stay close as {{ viewer.display_name }}</button>
+      </form>
+    {% else %}
+      <form method="post" action="/i/{{ token }}/guest">
+        <label for="name">Your name</label>
+        <input id="name" name="name" required maxlength="80" autocomplete="given-name" placeholder="The name {{ inviter }} knows you by">
+        <label for="rhythm">How close are you?</label>
+        <select id="rhythm" name="rhythm">
+          {% for o in options %}<option value="{{ o.days }}" {% if o.selected %}selected{% endif %}>{{ o.label }}: {{ o.describe }}</option>{% endfor %}
+        </select>
+        <input type="hidden" name="tz" id="tz" value="">
+        <button class="primary" type="submit">Stay close, just with my name</button>
+        <p class="fine">No password and nothing to install. Add an email or a passkey later if you'd like to keep your account.</p>
+      </form>
+      <div class="or">or</div>
+      <form method="post" action="/i/{{ token }}/email">
+        <label for="email">Sign in with email</label>
+        <input id="email" type="email" name="email" required autocomplete="email" placeholder="you@example.com">
+        <button class="secondary" type="submit">Email me a sign-in link</button>
+      </form>
+      <p class="fine"><a href="/login?next=/i/{{ token }}">I already use StayClose (passkey or email)</a></p>
+    {% endif %}
+
+    <div class="row spaced">
+      <form method="post" action="/i/{{ token }}/decline"><button class="ghost" type="submit">Not now</button></form>
+      <span class="fine flush">{{ inviter }} won't be told.</span>
+      {% if viewer %}<form method="post" action="/i/{{ token }}/block"><button class="ghost" type="submit">Block {{ inviter }}</button></form>{% endif %}
+    </div>
+
+  {% elif state == "email_sent" %}
+    <h1>Check your inbox</h1>
+    <p class="lede">We've sent you a sign-in link. Open it on this device and you'll come straight back here to accept {{ inviter }}'s invite.</p>
+
+  {% elif state == "declined" %}
+    <h1>No problem</h1>
+    <p class="lede">{% if inviter %}{{ inviter }} won't be told.{% endif %} If you change your mind, they can send you a new invite later.</p>
+
+  {% elif state == "blocked" %}
+    <h1>Done</h1>
+    <p class="lede">{{ inviter }} can't invite you again and won't be told. You can undo this in Settings → Blocked.</p>
+
+  {% elif state == "expired" %}
+    <h1>This invite has expired</h1>
+    <p class="lede">Invites last a week and work once. If you'd like to stay close, ask {{ inviter }} for a fresh link.</p>
+
+  {% elif state == "used" %}
+    <h1>This invite has already been used</h1>
+    <p class="lede">Each invite link works once. <a href="/today">Open StayClose</a></p>
+
+  {% elif state == "own" %}
+    <h1>This is your own invite</h1>
+    <p class="lede">Send it to {{ contact_name }} from your messenger. When they accept, you'll stay close together.</p>
+
+  {% elif state == "already_connected" %}
+    <h1>You're already staying close with {{ inviter }}</h1>
+    <p class="lede"><a href="/people">Open StayClose</a></p>
+
+  {% else %}
+    <h1>This invite isn't available</h1>
+    <p class="lede">The link may be mistyped, or it's no longer active. <a href="/">What is StayClose?</a></p>
+  {% endif %}
+
+  <footer><a href="/privacy">Privacy</a> · <a href="/">About StayClose</a></footer>
+</main>
+<script nonce="{{ nonce }}">
+  (function () {
+    var el = document.getElementById("tz");
+    try { if (el) el.value = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
+  })();
+</script>
+</body>
+</html>

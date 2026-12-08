@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (pytest + ruff)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: stayclose
+          POSTGRES_PASSWORD: stayclose
+          POSTGRES_DB: stayclose_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U stayclose"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: pytest
+        env:
+          STAYCLOSE_TEST_DATABASE_URL: postgresql+psycopg://stayclose:stayclose@localhost:5432/stayclose_test
+
+  frontend:
+    name: Frontend (types, tests, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  image:
+    name: Docker image
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build --tag stayclose:ci .
+      - name: Smoke test (serves the API and the PWA from one origin)
+        run: |
+          docker run --detach --name app --publish 8000:8000 \
+            --env STAYCLOSE_MASTER_KEY="$(openssl rand -base64 32)" \
+            --env STAYCLOSE_TASKS_TOKEN=ci \
+            --env STAYCLOSE_APP_BASE_URL=https://stayclose.example \
+            --env STAYCLOSE_EMAIL_BACKEND=smtp \
+            stayclose:ci
+          for attempt in $(seq 1 30); do
+            curl --fail --silent http://localhost:8000/healthz && break
+            sleep 1
+          done
+          curl --fail --silent http://localhost:8000/healthz
+          curl --fail --silent http://localhost:8000/ | grep --quiet 'id="root"'
+          curl --fail --silent --output /dev/null http://localhost:8000/manifest.webmanifest
+      - name: Container logs
+        if: failure()
+        run: docker logs app
