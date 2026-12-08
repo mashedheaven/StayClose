@@ -4,7 +4,7 @@ sees only what the other person shares, and nobody sees who paused."""
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -26,6 +26,10 @@ from ..wording import REASSURANCE, caught_up_line, greeting
 
 
 def iso(value: Any) -> Any:
+    """ISO 8601 for the API. Instants are always given in UTC: the database hands timestamps back
+    in its own session time zone, which differs between machines (and made output differ too)."""
+    if isinstance(value, datetime) and value.tzinfo is not None:
+        return value.astimezone(UTC).isoformat()
     return value.isoformat() if value is not None and hasattr(value, "isoformat") else value
 
 

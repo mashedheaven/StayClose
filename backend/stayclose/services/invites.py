@@ -13,6 +13,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, aliased
@@ -88,8 +89,9 @@ def create_invite(db: Session, user: AppUser, contact: TrackedContact, now: date
                        "Cancel it if you need a fresh link.")
     until = cooldown_until(db, contact)
     if until is not None and until > now:
+        local = until.astimezone(ZoneInfo(user.timezone))  # the date as the user's calendar shows it
         raise AppError(409, "invite_cooldown",
-                       f"You can invite {contact.display_name} again from {until:%-d %b %Y}.")
+                       f"You can invite {contact.display_name} again from {local:%-d %b %Y}.")
     open_count = db.scalar(
         select(func.count()).select_from(Invite).where(Invite.inviter_id == user.id, _open_clause(now))
     )

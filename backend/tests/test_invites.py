@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from sqlalchemy import select
 
 from stayclose.models import AnalyticsEvent, Connection, ConnectionMember, Invite, TrackedContact
 from stayclose.security import hash_token
 
-from .conftest import add_person, connect_pair, last_link, make_client, sign_in, token_from_link
+from .conftest import (
+    START,
+    add_person,
+    connect_pair,
+    last_link,
+    make_client,
+    sign_in,
+    token_from_link,
+)
 
 BROWSER_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile Safari"
 
@@ -129,9 +139,13 @@ def test_expiry_then_a_90_day_cooldown(app, client, sf, clock):
     assert "This invite has expired" in visitor.get(f"/i/{token}").text
 
     status = client.get(f"/api/people/{person['id']}").json()["invite"]
-    assert status["state"] == "cooldown" and status["can_invite_after"].startswith("2026-06-07")
+    # 90 days from the invite's expiry, always written in UTC whatever the database's time zone.
+    assert status["state"] == "cooldown"
+    assert status["can_invite_after"] == (START + timedelta(days=7 + 90)).isoformat()
     again = client.post(f"/api/people/{person['id']}/invite")
     assert again.status_code == 409 and again.json()["error"]["code"] == "invite_cooldown"
+    # ...and shown to Sam as a date on Sam's own (Singapore) calendar.
+    assert again.json()["error"]["message"] == "You can invite Alex again from 7 Jun 2026."
     clock.advance(days=45)
     assert client.post(f"/api/people/{person['id']}/invite").status_code == 409
     clock.advance(days=46)

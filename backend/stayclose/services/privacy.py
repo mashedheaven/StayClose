@@ -9,7 +9,7 @@ Deleting an account:
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import delete, or_, select, update
@@ -37,6 +37,8 @@ from .invites import revoke_all_open
 
 
 def _iso(value: Any) -> Any:
+    if isinstance(value, datetime) and value.tzinfo is not None:
+        return value.astimezone(UTC).isoformat()  # instants in UTC, whatever the database's zone
     return value.isoformat() if hasattr(value, "isoformat") else value
 
 

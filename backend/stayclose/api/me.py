@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import random
 from datetime import datetime, time
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, EmailStr, Field
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..errors import AppError
 from ..models import AppUser
+from ..scheduling import local_date
 from ..services import auth as auth_service
 from ..services import connections as connection_service
 from ..services import privacy as privacy_service
@@ -128,10 +130,11 @@ def get_status_history(user: AppUser = Depends(current_user), db: Session = Depe
 def export(user: AppUser = Depends(current_user), db: Session = Depends(get_db),
            now: datetime = Depends(get_now)) -> Response:
     data = privacy_service.export_user_data(db, user, now)
+    today = local_date(now, ZoneInfo(user.timezone))
     return Response(
         content=json.dumps(data, indent=2, ensure_ascii=False),
         media_type="application/json",
-        headers={"Content-Disposition": f'attachment; filename="stayclose-export-{now:%Y%m%d}.json"',
+        headers={"Content-Disposition": f'attachment; filename="stayclose-export-{today:%Y%m%d}.json"',
                  "Cache-Control": "no-store"},
     )
 
