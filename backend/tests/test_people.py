@@ -13,7 +13,7 @@ def test_add_person_with_private_details_encrypted_at_rest(client, sf):
                         notes="Ask about the marathon", last_caught_up="recently")
     assert person["cadence_days"] == 7 and person["layer_label"] == "Inner circle"
     assert person["reach"]["handle"] == "+6591234567"
-    assert person["reach"]["actions"][0] == {"medium": "voice_note", "label": "Send a voice note",
+    assert person["reach"]["actions"][0] == {"medium": "voice_note", "label": "Voice note",
                                              "url": "https://wa.me/6591234567"}
     detail = client.get(f"/api/people/{person['id']}").json()
     assert detail["notes"] == "Ask about the marathon"
@@ -135,7 +135,7 @@ def test_slower_steps_follow_the_rhythms_the_app_offers(client, sf):
     sign_in(client, sf, "sam@example.com", "Sam")
     weekly = add_person(client, "Alex", layer=5)
     step = client.post(f"/api/people/{weekly['id']}/slower", json={"accept": True}).json()
-    assert (step["cadence_days"], step["cadence_description"]) == (14, "every couple of weeks")
+    assert (step["cadence_days"], step["cadence_description"]) == (14, "every two weeks")
     yearly = add_person(client, "Jo", layer=150)
     step = client.post(f"/api/people/{yearly['id']}/slower", json={"accept": True}).json()
     assert (step["cadence_days"], step["cadence_description"]) == (730, "every couple of years")

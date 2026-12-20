@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..models import OutboxMessage, ReminderChannel
-from ..wording import join_names
 from . import Digest, SendResult
 
 log = logging.getLogger(__name__)
@@ -37,10 +36,9 @@ def declarative_payload(title: str, body: str, navigate: str) -> dict[str, Any]:
 
 
 def digest_payload(digest: Digest) -> dict[str, Any]:
-    names = [p.name for p in digest.people]
-    body = join_names(names) if len(names) > 1 else (digest.reassurance or "")
+    body = digest.reassurance or ""
     if digest.more_count:
-        body += f" (+{digest.more_count} more)"
+        body += f" (+{digest.more_count} more in the app)"
     return declarative_payload(digest.title, body.strip() or digest.title, digest.open_url)
 
 

@@ -49,7 +49,8 @@ def _render(request: Request, context: dict[str, Any], status: int = 200) -> Res
     response = templates.TemplateResponse(request, "invite.html", context, status_code=status)
     response.headers["Content-Security-Policy"] = (
         f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; "
-        "img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+        "font-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; "
+        "frame-ancestors 'none'"
     )
     # The token is in the URL, so it must never leak to other sites. Not "no-referrer": under that
     # policy browsers send `Origin: null` on the page's own form POSTs, which the CSRF check
@@ -89,8 +90,14 @@ def _context(db: Session, token: str, invite: Invite | None, viewer: AppUser | N
         "token": token,
         "state": state,
         "inviter": inviter,
+        "inviter_first": inviter.split()[0] if inviter and inviter.strip() else inviter,
+        "inviter_initials": initials(inviter or ""),
+        "inviter_tone": avatar_tone(inviter or ""),
         "viewer": viewer,
+        "viewer_initials": initials(viewer.display_name) if viewer else None,
+        "viewer_tone": avatar_tone(viewer.display_name) if viewer else None,
         "rhythm": describe_cadence(proposed),
+        "layer_label": LAYERS[proposed_layer].label,
         "options": options,
         "link_options": link_options,
         "reconnecting": reconnecting,
@@ -107,6 +114,18 @@ def _usable(viewer: AppUser | None) -> AppUser | None:
     """An account waiting to be deleted can't accept, decline or block anything until it's
     restored; on invite pages it counts as signed out."""
     return viewer if viewer is not None and viewer.deleted_at is None else None
+
+
+def initials(name: str) -> str:
+    return "".join(word[0].upper() for word in name.split()[:2]) or "?"
+
+
+def avatar_tone(name: str) -> int:
+    """The same colour the app gives this name (`avatarTone` in frontend/src/lib/format.ts)."""
+    value = 0
+    for ch in name:
+        value = (value * 31 + ord(ch)) & 0xFFFFFFFF
+    return value % 6
 
 
 def _rhythm(value: int) -> int:

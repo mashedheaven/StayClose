@@ -1,10 +1,10 @@
 import { browserSupportsWebAuthn } from "@simplewebauthn/browser";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Fingerprint, MailCheck } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { PlainLayout } from "../components/Layout";
-import { Brand, Button, Field, Input, Notice } from "../components/ui";
+import { Icon } from "../components/icons";
+import { Screen } from "../components/Layout";
+import { Brand, Button, Card, Chip, Field, Input, Notice, Rule } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { passkeyError, signInWithPasskey } from "../lib/passkeys";
 import { keys, useConfig, useMe } from "../lib/queries";
@@ -18,10 +18,44 @@ export function useGoNext() {
   };
 }
 
+function LinkSent({ email, onReset }: { email: string; onReset: () => void }) {
+  const config = useConfig();
+  return (
+    <>
+      <Card tone="sage" padding="p-5.5" className="mt-2.5">
+        <div className="flex flex-col items-start gap-3" role="status">
+          <span className="flex size-13 items-center justify-center rounded-[1.125rem] bg-tile text-sage">
+            <Icon name="mail" size={26} />
+          </span>
+          <h2 className="text-sheet font-bold">Check your inbox</h2>
+          <p className="text-lead text-muted">
+            We sent a sign-in link to <strong className="break-words text-ink">{email}</strong>. It works once and expires in
+            15 minutes.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Chip tone="sage" icon="clock">Expires in 15 min</Chip>
+            <Chip tone="sage" icon="lock">Single use</Chip>
+          </div>
+          <Button variant="text" className="-ml-2.5" onClick={onReset}>Use a different email</Button>
+        </div>
+      </Card>
+      <p className="mt-1.5 text-note text-muted">
+        {config.data?.env === "development" ? (
+          <>
+            This server doesn't send real email.{" "}
+            <Link to="/dev/inbox" className="font-semibold text-sage-deep underline">Open the development inbox</Link>.
+          </>
+        ) : (
+          "Opened it on another device? You'll be signed in there instead of here."
+        )}
+      </p>
+    </>
+  );
+}
+
 export default function Login() {
   const [params] = useSearchParams();
   const next = params.get("next");
-  const config = useConfig();
   const client = useQueryClient();
   const goNext = useGoNext();
   const me = useMe();
@@ -52,66 +86,49 @@ export default function Login() {
   }
 
   return (
-    <PlainLayout>
-      <Link to="/">
-        <Brand />
-      </Link>
-      <div className="rise mt-12">
-        <h1 className="font-serif text-4xl font-semibold tracking-tight">Welcome</h1>
-        <p className="mt-2 text-muted">Sign in or create an account. No password needed.</p>
+    <Screen glow="hearth">
+      <Link to="/" className="self-start"><Brand /></Link>
+      <header className="mt-10 flex flex-col gap-2">
+        <h1 className="headline text-[2.75rem]">Welcome</h1>
+        <p className="text-lead text-muted">Sign in or create an account. No password needed.</p>
+      </header>
 
-        {sentTo ? (
-          <div className="mt-8 rounded-3xl bg-sage-soft p-6">
-            <MailCheck className="size-7 text-sage" aria-hidden />
-            <h2 className="mt-3 text-xl font-semibold">Check your inbox</h2>
-            <p className="mt-1 text-muted">
-              We've sent a sign-in link to <strong className="text-ink">{sentTo}</strong>. It works once and expires in 15
-              minutes.
-            </p>
-            {config.data?.env === "development" && (
-              <Link to="/dev/inbox" className="mt-4 inline-block font-semibold text-sage underline">
-                Open the development inbox
-              </Link>
-            )}
-            <button type="button" onClick={() => setSentTo(null)} className="mt-4 block text-sm text-muted underline">
-              Use a different email
-            </button>
-          </div>
-        ) : (
-          <form onSubmit={submit} className="mt-6">
-            <Field label="Email">
-              {(id) => (
-                <Input
-                  id={id}
-                  type="email"
-                  autoComplete="email webauthn"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                />
-              )}
-            </Field>
-            {magicLink.error && <div className="mt-3"><Notice tone="warm">{errorMessage(magicLink.error)}</Notice></div>}
-            <Button type="submit" size="lg" className="mt-5" busy={magicLink.isPending}>
-              Email me a sign-in link
-            </Button>
-          </form>
-        )}
+      {sentTo ? (
+        <LinkSent email={sentTo} onReset={() => setSentTo(null)} />
+      ) : (
+        <>
+          <Card padding="p-5" className="mt-2.5">
+            <form onSubmit={submit} className="flex flex-col gap-3.5">
+              <Field label="Email">
+                {(id) => (
+                  <Input id={id} type="email" autoComplete="email webauthn" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+                )}
+              </Field>
+              {magicLink.error && <Notice tone="amber">{errorMessage(magicLink.error)}</Notice>}
+              <Button type="submit" size="lg" className="w-full" busy={magicLink.isPending}>
+                {!magicLink.isPending && <Icon name="mail" />} Email me a sign-in link
+              </Button>
+            </form>
+          </Card>
 
-        {browserSupportsWebAuthn() && (
-          <div className="mt-8 border-t border-line pt-6">
-            <Button variant="quiet" size="lg" onClick={() => passkey.mutate()} busy={passkey.isPending}>
-              <Fingerprint className="size-5" aria-hidden /> Sign in with a passkey
-            </Button>
-            {passkey.error && <div className="mt-3"><Notice tone="warm">{passkeyError(passkey.error)}</Notice></div>}
-          </div>
-        )}
-        <p className="mt-8 text-sm text-faint">
-          By continuing you agree to our <Link to="/privacy" className="underline">privacy policy</Link>. We only use your
-          email to sign you in and, if you choose, to send your reminders.
-        </p>
-      </div>
-    </PlainLayout>
+          {browserSupportsWebAuthn() && (
+            <>
+              <div className="my-1 flex items-center gap-3 text-fine text-muted">
+                <Rule className="flex-1" /> or <Rule className="flex-1" />
+              </div>
+              <Button variant="glass" size="lg" className="w-full" onClick={() => passkey.mutate()} busy={passkey.isPending}>
+                {!passkey.isPending && <Icon name="key" />} Sign in with a passkey
+              </Button>
+              {passkey.error && <Notice tone="amber">{passkeyError(passkey.error)}</Notice>}
+            </>
+          )}
+
+          <p className="mt-3 text-small text-muted">
+            By continuing you agree to our <Link to="/privacy" className="font-semibold text-sage-deep underline">privacy policy</Link>. We
+            only use your email to sign you in and, if you choose, to send your reminders.
+          </p>
+        </>
+      )}
+    </Screen>
   );
 }

@@ -4,8 +4,12 @@ The *user* sends the link from their own messenger; StayClose never contacts any
 signed up (PDPA purpose limits, and Singapore DNC rules for server-sent messages).
 
 Rules: at most N open invites per user; tokens are single-use and expire after 7 days; an invite
-that was declined or ignored blocks re-inviting that contact for 90 days. A decline is invisible
-to the inviter: they see "Invite sent" until it expires, then "Invite expired".
+that runs out unaccepted blocks re-inviting that contact for 90 days. Cancelling one doesn't, but
+only three links per contact fit in any 90 days.
+
+The inviter never learns whether a link was opened, declined or blocked. They hold the link too,
+so hiding it in the app isn't enough: whatever they press or open (cancel, invite again, their own
+link in a private window) has to answer the same in every case.
 """
 
 from __future__ import annotations
@@ -54,17 +58,26 @@ def open_invite(db: Session, contact: TrackedContact, now: datetime) -> Invite |
 
 
 def cooldown_until(db: Session, contact: TrackedContact) -> datetime | None:
-    days = timedelta(days=get_settings().reinvite_cooldown_days)
-    ends = []
-    for inv in db.scalars(select(Invite).where(Invite.tracked_contact_id == contact.id)):
-        if inv.consumed_at is not None:
-            continue
-        if inv.revoked_at is not None:
-            if inv.opened_at is not None:  # they saw it; cancelling doesn't reset the clock
-                ends.append(inv.revoked_at + days)
-            continue
-        ends.append(inv.expires_at + days)  # declined or ignored: both counted from expiry
-    return max(ends) if ends else None
+    """When this person can be invited again, if anything is in the way.
+
+    Depends only on what the inviter did and on the calendar. If opening, declining or blocking
+    changed the answer, cancelling an invite would work as a read receipt.
+    """
+    settings = get_settings()
+    wait = timedelta(days=settings.reinvite_cooldown_days)
+    unaccepted = db.scalars(
+        select(Invite)
+        .where(Invite.tracked_contact_id == contact.id, Invite.consumed_at.is_(None))
+        .order_by(Invite.created_at.desc())
+    ).all()
+    # Ran out, whether it was ignored or declined: counted from expiry either way.
+    ends = [invite.expires_at + wait for invite in unaccepted if invite.revoked_at is None]
+    # Cancelled: free, so a lost link can be replaced. But only so many links fit in one wait,
+    # or cancelling would be a way around it.
+    limit = settings.max_links_per_person
+    if len(unaccepted) >= limit:
+        ends.append(unaccepted[limit - 1].created_at + wait)
+    return max(ends, default=None)
 
 
 def invite_status(db: Session, contact: TrackedContact, now: datetime) -> InviteStatus:
@@ -129,8 +142,8 @@ def invite_url(token: str) -> str:
 def share_text(user: AppUser, contact: TrackedContact, url: str) -> str:
     first_name = contact.display_name.split()[0] if contact.display_name.strip() else "there"
     return (
-        f"Hey {first_name}! I'm using StayClose to make sure I don't drift from the "
-        f"people I care about. Want to stay close together? {url}"
+        f"Hey {first_name}, I'm trying StayClose so we don't drift. "
+        f"Want to stay close together? {url}"
     )
 
 
@@ -170,7 +183,9 @@ def landing_state(db: Session, invite: Invite | None, viewer: AppUser | None, no
         return "invalid"
     if invite.consumed_at is not None:
         return "used"
-    if invite.revoked_at is not None or invite.declined_at is not None or invite.expires_at <= now:
+    # Not `declined_at`: the inviter can open their own link, so a declined one has to look and
+    # work like one nobody has answered.
+    if invite.revoked_at is not None or invite.expires_at <= now:
         return "expired"
     inviter = invite.inviter
     if inviter.deleted_at is not None or inviter.presence == "away":

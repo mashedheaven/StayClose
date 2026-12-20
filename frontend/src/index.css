@@ -1,44 +1,221 @@
 @import "tailwindcss";
 
-/* A warm, calm palette. Deliberately no red anywhere: nothing here is ever "overdue". */
-@theme {
-  --color-paper: #fbf8f3;
-  --color-surface: #ffffff;
-  --color-sunken: #f4efe7;
-  --color-ink: #2b2622;
-  --color-muted: #6b625a;
-  --color-faint: #8a8178;
-  --color-line: #e9e1d6;
-  --color-sage: #4f7a63;
-  --color-sage-strong: #3f6551;
-  --color-sage-ink: #ffffff;
-  --color-sage-soft: #e6efe9;
-  --color-warm: #9a6326;
-  --color-warm-soft: #f6ebdc;
-  --color-heart: #b4536a;
-  --color-heart-soft: #f7e6ea;
-
-  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-  --font-serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
+/* Self-hosted (SIL OFL, licences in public/fonts): no request ever leaves for a font service, and
+ * the server-rendered invite page shares the same files. */
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("/fonts/instrument-sans-latin.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("/fonts/instrument-sans-latin-ext.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("/fonts/instrument-serif-latin.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("/fonts/instrument-serif-latin-ext.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("/fonts/instrument-serif-latin-italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
 }
 
+/* Frosted glass over soft colour glows. Deliberately no red anywhere: nothing here is ever
+ * "overdue". Sizes are the design's pixels expressed in rem, so they follow the reader's own
+ * font-size setting. */
+@theme {
+  --font-sans: "Instrument Sans", system-ui, sans-serif;
+  --font-serif: "Instrument Serif", Georgia, serif;
+
+  --color-paper: #f3f0ea;
+  --color-ink: #23201d;
+  --color-muted: #5a524b;
+  --color-faint: #6f665d; /* on glass only: over a bare glow it drops below 4.5:1 */
+  --color-line: rgb(60 50 40 / 0.09);
+  --color-rule: rgb(60 50 40 / 0.1);
+  --color-track: rgb(60 50 40 / 0.12);
+
+  --color-sage: #3d6a53;
+  --color-sage-deep: #2f5443;
+  --color-sage-soft: #e2ece5;
+  --color-sage-tint: rgb(61 106 83 / 0.11);
+  --color-sage-pick: rgb(226 236 229 / 0.85);
+  --color-primary: #2f5443;
+  --color-primary-hover: #284a3a;
+  --color-amber: #86541a;
+  --color-amber-soft: #f4e8d7;
+  --color-rose: #973a52; /* the design's #a1435b, a touch darker: 4.5:1 on its own tint */
+  --color-rose-tint: rgb(161 67 91 / 0.12);
+
+  --color-wash: rgb(60 50 40 / 0.07);
+  --color-tile: rgb(255 255 255 / 0.8);
+  --color-field: rgb(255 255 255 / 0.7);
+  --color-field-line: rgb(255 255 255 / 0.9);
+  --color-placeholder: #7a7168;
+
+  --text-over: 0.71875rem;
+  --text-over--line-height: 1.5;
+  --text-over--letter-spacing: 0.09em;
+  --text-over--font-weight: 600;
+  --text-chip: 0.78125rem;
+  --text-chip--line-height: 1.5;
+  --text-fine: 0.8125rem;
+  --text-fine--line-height: 1.5;
+  --text-small: 0.84375rem;
+  --text-small--line-height: 1.5;
+  --text-note: 0.875rem;
+  --text-note--line-height: 1.5;
+  --text-body: 0.90625rem;
+  --text-body--line-height: 1.5;
+  --text-row: 0.9375rem;
+  --text-row--line-height: 1.5;
+  --text-lead: 0.96875rem;
+  --text-lead--line-height: 1.5;
+  --text-action: 1.03125rem;
+  --text-action--line-height: 1.5;
+  --text-title: 1.0625rem;
+  --text-title--line-height: 1.3;
+  --text-title--letter-spacing: -0.01em;
+  --text-sheet: 1.375rem;
+  --text-sheet--line-height: 1.3;
+  --text-sheet--letter-spacing: -0.01em;
+
+  --radius-field: 1rem;
+  --radius-tile: 0.8125rem;
+  --radius-option: 1.375rem;
+  --radius-list: 1.5rem;
+  --radius-card: 1.625rem;
+  --radius-hero: 1.875rem;
+  --radius-sheet: 2.125rem;
+
+  --shadow-lift: 0 8px 20px -10px rgb(47 84 67 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.18);
+  --shadow-picked: 0 8px 24px -14px rgb(61 106 83 / 0.5);
+  --shadow-well: inset 0 1px 2px rgb(52 44 36 / 0.06);
+
+  --animate-spin-slow: spin 0.9s linear infinite;
+}
+
+:root {
+  --glass: rgb(255 255 255 / 0.56);
+  --glass-sage: rgb(226 236 229 / 0.72);
+  --glass-rose: rgb(246 228 233 / 0.72);
+  --glass-amber: rgb(244 232 215 / 0.75);
+  --glass-nav: rgb(255 255 255 / 0.66);
+  --glass-line: rgb(255 255 255 / 0.8);
+  --glass-shadow: inset 0 1px 0 rgb(255 255 255 / 0.95), 0 12px 32px -14px rgb(52 44 36 / 0.22);
+  --sheet: rgb(251 249 245 / 0.86);
+  --sheet-line: rgb(255 255 255 / 0.9);
+  --sheet-shadow: 0 -20px 60px -20px rgb(35 32 29 / 0.35);
+  --scrim: rgb(35 32 29 / 0.28);
+
+  --glow-sage: 134 180 153;
+  --glow-peach: 240 196 156;
+  --glow-rose: 226 170 186;
+  --glow-strength: 1;
+
+  --ring: 61 106 83;
+  --ring-core: rgb(255 255 255 / 0.85);
+  --avatar-edge: #ffffff;
+  --avatar-inset: rgb(255 255 255 / 0.7);
+  --av-0: #e2ece5;
+  --av-0-ink: #2f5443;
+  --av-1: #f6e5d6;
+  --av-1-ink: #7a4a1e;
+  --av-2: #f5e1e7;
+  --av-2-ink: #8a3a50;
+  --av-3: #dfe9f3;
+  --av-3-ink: #2c5675;
+  --av-4: #e8e3f3;
+  --av-4-ink: #55457a;
+  --av-5: #eee8dc;
+  --av-5-ink: #5e5240;
+}
+
+/* The design is drawn in light. This keeps the same language for people whose device is set to
+ * dark: smoked glass, quieter glows, and the same hues lifted until they read on a dark ground. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-paper: #1c1a17;
-    --color-surface: #26231f;
-    --color-sunken: #211e1b;
-    --color-ink: #ede7df;
-    --color-muted: #b3a99e;
-    --color-faint: #8f867c;
-    --color-line: #3a352f;
-    --color-sage: #8fbfa3;
-    --color-sage-strong: #a6cfb6;
-    --color-sage-ink: #14211a;
-    --color-sage-soft: #2d3a32;
-    --color-warm: #e0b07a;
-    --color-warm-soft: #3a2f22;
-    --color-heart: #e79aac;
-    --color-heart-soft: #3b2a2f;
+    --color-paper: #191715;
+    --color-ink: #f2ede6;
+    --color-muted: #cfc6bb;
+    --color-faint: #b8aea3;
+    --color-line: rgb(255 255 255 / 0.08);
+    --color-rule: rgb(255 255 255 / 0.1);
+    --color-track: rgb(255 255 255 / 0.14);
+
+    --color-sage: #93c2a7;
+    --color-sage-deep: #b5d8c4;
+    --color-sage-soft: #2a3a31;
+    --color-sage-tint: rgb(147 194 167 / 0.15);
+    --color-sage-pick: rgb(56 82 67 / 0.6);
+    --color-primary: #3f6f58;
+    --color-primary-hover: #487d64;
+    --color-amber: #e5b982;
+    --color-amber-soft: #3d3020;
+    --color-rose: #f3b8c6;
+    --color-rose-tint: rgb(237 167 184 / 0.15);
+
+    --color-wash: rgb(255 255 255 / 0.09);
+    --color-tile: rgb(255 255 255 / 0.09);
+    --color-field: rgb(0 0 0 / 0.24);
+    --color-field-line: rgb(255 255 255 / 0.13);
+    --color-placeholder: #a59b90;
+
+    --shadow-lift: 0 8px 20px -10px rgb(0 0 0 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.12);
+    --shadow-picked: 0 8px 24px -14px rgb(0 0 0 / 0.7);
+    --shadow-well: inset 0 1px 2px rgb(0 0 0 / 0.3);
+
+    --glass: rgb(255 255 255 / 0.07);
+    --glass-sage: rgb(74 110 90 / 0.3);
+    --glass-rose: rgb(140 78 96 / 0.28);
+    --glass-amber: rgb(140 100 52 / 0.27);
+    --glass-nav: rgb(48 44 40 / 0.72);
+    --glass-line: rgb(255 255 255 / 0.1);
+    --glass-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 12px 32px -14px rgb(0 0 0 / 0.6);
+    --sheet: rgb(40 37 33 / 0.92);
+    --sheet-line: rgb(255 255 255 / 0.12);
+    --sheet-shadow: 0 -20px 60px -20px rgb(0 0 0 / 0.7);
+    --scrim: rgb(0 0 0 / 0.5);
+
+    --glow-sage: 92 148 117;
+    --glow-peach: 176 118 70;
+    --glow-rose: 158 88 108;
+    --glow-strength: 0.42;
+
+    --ring: 147 194 167;
+    --ring-core: rgb(255 255 255 / 0.1);
+    --avatar-edge: #2b2825;
+    --avatar-inset: rgb(255 255 255 / 0.08);
+    --av-0: #2c4437;
+    --av-0-ink: #bfe0cd;
+    --av-1: #4a3524;
+    --av-1-ink: #f0c79f;
+    --av-2: #4b2d36;
+    --av-2-ink: #f2b9c7;
+    --av-3: #263c4e;
+    --av-3-ink: #b6d5ee;
+    --av-4: #3a3350;
+    --av-4-ink: #cfc3ee;
+    --av-5: #40392d;
+    --av-5-ink: #ddcfb4;
   }
 }
 
@@ -47,29 +224,122 @@
     -webkit-text-size-adjust: 100%;
     color-scheme: light dark;
   }
+  /* The page behind a sheet stays put. */
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
   body {
-    @apply bg-paper text-ink font-sans antialiased;
+    @apply bg-paper text-ink font-sans;
     -webkit-tap-highlight-color: transparent;
   }
   h1, h2, h3 {
-    text-wrap: balance;
+    text-wrap: pretty;
+  }
+  ::placeholder {
+    color: var(--color-placeholder);
+    opacity: 1;
   }
   :focus-visible {
-    outline: 3px solid color-mix(in oklab, var(--color-sage) 45%, transparent);
+    outline: 3px solid color-mix(in srgb, var(--color-sage) 45%, transparent);
     outline-offset: 2px;
   }
-  dialog::backdrop {
-    background: rgb(20 18 16 / 0.45);
-    backdrop-filter: blur(2px);
+}
+
+/* One pane of glass. `tint-*` colours it. */
+@utility glass {
+  background-color: var(--tint, var(--glass));
+  border: 1px solid var(--glass-line);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  backdrop-filter: blur(22px) saturate(170%);
+}
+@utility tint-sage {
+  --tint: var(--glass-sage);
+}
+@utility tint-rose {
+  --tint: var(--glass-rose);
+}
+@utility tint-amber {
+  --tint: var(--glass-amber);
+}
+@utility tint-nav {
+  --tint: var(--glass-nav);
+}
+
+/* Serif headlines: one weight, tight leading. Set the size next to it. */
+@utility headline {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  line-height: 1.04;
+  letter-spacing: -0.015em;
+}
+
+/* Sheets: up from the bottom edge on phones, centred on anything wider. */
+@utility sheet {
+  width: calc(100% - 1rem);
+  max-width: 30rem; /* browsers cap modal dialogs narrower than the design by default */
+  max-height: calc(100dvh - 3rem);
+  margin: auto auto max(0.5rem, env(safe-area-inset-bottom));
+  padding: 0;
+  color: var(--color-ink);
+  background: var(--sheet);
+  border: 1px solid var(--sheet-line);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--sheet-shadow);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  overscroll-behavior: contain;
+  @media (width >= 40rem) {
+    margin: auto;
+  }
+  &::backdrop {
+    background: var(--scrim);
+    -webkit-backdrop-filter: blur(5px);
+    backdrop-filter: blur(5px);
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .rise {
-    animation: rise 0.25s ease-out both;
+    animation: rise 0.28s ease-out both;
   }
+  dialog[open] {
+    animation: sheet-up 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  dialog[open]::backdrop {
+    animation: fade 0.2s ease-out both;
+  }
+  /* Moves without fading: glass inside a half-transparent ancestor loses what's behind it. */
   @keyframes rise {
-    from { opacity: 0; transform: translateY(6px); }
-    to { opacity: 1; transform: none; }
+    from { transform: translateY(6px); }
+  }
+  @keyframes sheet-up {
+    from { opacity: 0; transform: translateY(28px); }
+  }
+  @keyframes fade {
+    from { opacity: 0; }
+  }
+}
+
+/* "Reduce transparency" gets solid surfaces instead of frosted ones. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass: #fbfaf7;
+    --glass-sage: #e6eee8;
+    --glass-rose: #f6e7eb;
+    --glass-amber: #f5ebdc;
+    --glass-nav: #fbfaf7;
+    --sheet: #fbf9f5;
+    --glow-strength: 0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --glass: #282522;
+      --glass-sage: #28352e;
+      --glass-rose: #3a2a2f;
+      --glass-amber: #392f22;
+      --glass-nav: #302c28;
+      --sheet: #282522;
+    }
   }
 }

@@ -6,6 +6,8 @@ import hashlib
 
 from sqlalchemy import func, select
 
+from stayclose.config import get_settings
+from stayclose.main import create_app
 from stayclose.models import (
     AnalyticsEvent,
     AppUser,
@@ -235,3 +237,20 @@ def test_the_only_way_back_into_an_account_cannot_be_removed(app, client, sf):
     [passkey] = guest.get("/api/auth/passkeys").json()["passkeys"]
     response = guest.delete(f"/api/auth/passkeys/{passkey['id']}")
     assert response.status_code == 409 and response.json()["error"]["code"] == "last_sign_in_method"
+
+
+def test_the_built_app_is_served_with_the_right_caching(tmp_path, monkeypatch, clock):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "fonts").mkdir()
+    (tmp_path / "index.html").write_text("<div id=root></div>")
+    (tmp_path / "assets" / "app-abc123.js").write_text("1")
+    (tmp_path / "fonts" / "instrument-sans-latin.woff2").write_bytes(b"font")
+    monkeypatch.setattr(get_settings(), "frontend_dist", str(tmp_path))
+    client = make_client(create_app(clock=clock))
+    assert client.get("/assets/app-abc123.js").headers["cache-control"].endswith("immutable")
+    font = client.get("/fonts/instrument-sans-latin.woff2")
+    assert font.headers["cache-control"] == "public, max-age=2592000"
+    page = client.get("/people/anything")
+    assert "id=root" in page.text and page.headers["cache-control"] == "no-cache"
+    assert "default-src 'self'" in page.headers["content-security-policy"]
+    assert client.get("/api/config").json()["deletion_grace_days"] == 30

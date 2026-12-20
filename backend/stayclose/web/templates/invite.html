@@ -1,3 +1,37 @@
+{%- macro icon(name, size=17) -%}
+<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="{{ size }}" height="{{ size }}">
+  {%- if name == "check" %}<path d="M5 12.5l4.5 4.5L19 7.5"/>
+  {%- elif name == "lock" %}<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>
+  {%- elif name == "mail" %}<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3.5 7.5l8.5 6 8.5-6"/>
+  {%- elif name == "down" %}<path d="M6 9l6 6 6-6"/>
+  {%- elif name == "leaf" %}<path d="M5 19.5C5 11 10 5 20 4.5c0 10-6 15.5-14.5 15"/><path d="M5 19.5c3-4.5 6-7.5 10-9.5"/>
+  {%- elif name == "shield" %}<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>
+  {%- elif name == "clock" %}<circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/>
+  {%- elif name == "send" %}<path d="M20.5 3.5L10 14M20.5 3.5l-6.5 17-4-6.5-6.5-4z"/>
+  {%- endif -%}
+</svg>
+{%- endmacro -%}
+{%- macro rings(size) -%}
+<svg class="rings" aria-hidden="true" viewBox="0 0 32 32" width="{{ size }}" height="{{ size }}"><circle cx="12" cy="16" r="8"/><circle cx="20" cy="16" r="8"/></svg>
+{%- endmacro -%}
+{%- macro closeness() -%}
+<div class="field">
+  <label for="rhythm">How close are you?</label>
+  <span class="select">
+    <select id="rhythm" name="rhythm">
+      {% for o in options %}<option value="{{ o.days }}" {% if o.selected %}selected{% endif %}>{{ o.label }}: {{ o.describe }}</option>{% endfor %}
+    </select>
+    {{ icon("down", 18) }}
+  </span>
+</div>
+{%- endmacro -%}
+{%- macro panel(name, title) -%}
+<section class="glass panel">
+  <span class="tile">{{ icon(name, 30) }}</span>
+  <h1>{{ title }}</h1>
+  {{ caller() }}
+</section>
+{%- endmacro -%}
 <!doctype html>
 <html lang="en">
 <head>
@@ -6,7 +40,8 @@
   <title>{{ og_title }} · StayClose</title>
   <meta name="description" content="{{ og_description }}">
   <meta name="robots" content="noindex">
-  <meta name="theme-color" content="#fbf8f3">
+  <meta name="theme-color" content="#f3f0ea" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#191715" media="(prefers-color-scheme: dark)">
   <meta property="og:title" content="{{ og_title }}">
   <meta property="og:description" content="{{ og_description }}">
   <meta property="og:type" content="website">
@@ -16,183 +51,258 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  {# The same look as the app (frontend/src/index.css), in plain CSS: this page has no build step. #}
   <style nonce="{{ nonce }}">
+    @font-face { font-family: "Instrument Sans"; src: url("/fonts/instrument-sans-latin.woff2") format("woff2"); font-weight: 400 700; font-display: swap;
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+    @font-face { font-family: "Instrument Sans"; src: url("/fonts/instrument-sans-latin-ext.woff2") format("woff2"); font-weight: 400 700; font-display: swap;
+      unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+2C60-2C7F, U+A720-A7FF; }
+    @font-face { font-family: "Instrument Serif"; src: url("/fonts/instrument-serif-latin.woff2") format("woff2"); font-display: swap;
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+    @font-face { font-family: "Instrument Serif"; src: url("/fonts/instrument-serif-latin-ext.woff2") format("woff2"); font-display: swap;
+      unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+2C60-2C7F, U+A720-A7FF; }
     :root {
-      --bg: #fbf8f3; --surface: #ffffff; --text: #2b2622; --muted: #6b625a; --faint: #8a8178;
-      --accent: #4f7a63; --accent-ink: #ffffff; --accent-soft: #e6efe9; --border: #e9e1d6;
-      --warm: #b9772f;
+      color-scheme: light dark;
+      --paper: #f3f0ea; --ink: #23201d; --muted: #5a524b; --faint: #6f665d; --rule: rgb(60 50 40 / .1);
+      --sage: #3d6a53; --sage-deep: #2f5443; --sage-soft: #e2ece5; --sage-tint: rgb(61 106 83 / .11);
+      --primary: #2f5443; --lift: 0 8px 20px -10px rgb(47 84 67 / .7), inset 0 1px 0 rgb(255 255 255 / .18);
+      --amber: #86541a; --amber-soft: #f4e8d7;
+      --field: rgb(255 255 255 / .7); --field-line: rgb(255 255 255 / .9); --placeholder: #7a7168;
+      --glass: rgb(255 255 255 / .56); --glass-line: rgb(255 255 255 / .8);
+      --glass-shadow: inset 0 1px 0 rgb(255 255 255 / .95), 0 12px 32px -14px rgb(52 44 36 / .22);
+      --glow-sage: 134 180 153; --glow-peach: 240 196 156; --glow-rose: 226 170 186; --glow: 1;
+      --av-0: #e2ece5; --av-0-ink: #2f5443; --av-1: #f6e5d6; --av-1-ink: #7a4a1e; --av-2: #f5e1e7; --av-2-ink: #8a3a50;
+      --av-3: #dfe9f3; --av-3-ink: #2c5675; --av-4: #e8e3f3; --av-4-ink: #55457a; --av-5: #eee8dc; --av-5-ink: #5e5240;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #1c1a17; --surface: #26231f; --text: #ede7df; --muted: #b3a99e; --faint: #8f867c;
-        --accent: #8fbfa3; --accent-ink: #14211a; --accent-soft: #2d3a32; --border: #3a352f;
+        --paper: #191715; --ink: #f2ede6; --muted: #cfc6bb; --faint: #b8aea3; --rule: rgb(255 255 255 / .1);
+        --sage: #93c2a7; --sage-deep: #b5d8c4; --sage-soft: #2a3a31; --sage-tint: rgb(147 194 167 / .15);
+        --primary: #3f6f58; --lift: 0 8px 20px -10px rgb(0 0 0 / .7), inset 0 1px 0 rgb(255 255 255 / .12);
+        --amber: #e5b982; --amber-soft: #3d3020;
+        --field: rgb(0 0 0 / .24); --field-line: rgb(255 255 255 / .13); --placeholder: #a59b90;
+        --glass: rgb(255 255 255 / .07); --glass-line: rgb(255 255 255 / .1);
+        --glass-shadow: inset 0 1px 0 rgb(255 255 255 / .07), 0 12px 32px -14px rgb(0 0 0 / .6);
+        --glow-sage: 92 148 117; --glow-peach: 176 118 70; --glow-rose: 158 88 108; --glow: .42;
+        --av-0: #2c4437; --av-0-ink: #bfe0cd; --av-1: #4a3524; --av-1-ink: #f0c79f; --av-2: #4b2d36; --av-2-ink: #f2b9c7;
+        --av-3: #263c4e; --av-3-ink: #b6d5ee; --av-4: #3a3350; --av-4-ink: #cfc3ee; --av-5: #40392d; --av-5-ink: #ddcfb4;
       }
     }
-    * { box-sizing: border-box; }
-    html, body { margin: 0; background: var(--bg); color: var(--text); }
-    body {
-      font: 16px/1.55 ui-sans-serif, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-      padding: max(24px, env(safe-area-inset-top)) 16px 40px;
-      -webkit-font-smoothing: antialiased;
+    @media (prefers-reduced-transparency: reduce) {
+      :root { --glass: #fbfaf7; --glow: 0; }
+      @media (prefers-color-scheme: dark) { :root { --glass: #282522; } }
     }
-    main { max-width: 480px; margin: 0 auto; }
-    .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; color: var(--accent);
-             letter-spacing: .01em; margin-bottom: 28px; }
-    .brand svg { width: 26px; height: 26px; }
-    h1 { font-family: ui-serif, "New York", Georgia, serif; font-weight: 600; font-size: 1.85rem;
-         line-height: 1.2; margin: 0 0 12px; letter-spacing: -.01em; }
-    h2 { font-size: 1rem; margin: 0 0 8px; }
-    p { margin: 0 0 12px; }
-    .lede { color: var(--muted); font-size: 1.05rem; }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
-            padding: 20px; margin: 20px 0; }
-    .rhythm { display: flex; gap: 10px; align-items: baseline; }
-    .rhythm strong { color: var(--accent); }
-    ul.see { margin: 0 0 4px; padding-left: 0; list-style: none; }
-    ul.see li { padding-left: 26px; position: relative; margin: 6px 0; color: var(--muted); }
-    ul.see li::before { position: absolute; left: 0; top: 0; }
-    ul.yes li::before { content: "✓"; color: var(--accent); font-weight: 700; }
-    ul.no li::before { content: "✕"; color: var(--faint); }
-    label { display: block; font-weight: 600; font-size: .95rem; margin: 14px 0 6px; }
-    input, select {
-      width: 100%; font: inherit; color: var(--text); background: var(--bg);
-      border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; min-height: 48px;
-    }
-    input:focus, select:focus, button:focus-visible { outline: 3px solid var(--accent-soft);
-      outline-offset: 1px; border-color: var(--accent); }
-    button {
-      font: inherit; font-weight: 650; border-radius: 999px; border: 0; cursor: pointer;
-      min-height: 48px; padding: 12px 20px;
-    }
-    .primary { width: 100%; margin-top: 18px; background: var(--accent); color: var(--accent-ink); }
-    .secondary { width: 100%; margin-top: 10px; background: var(--accent-soft); color: var(--text); }
-    .ghost { background: transparent; color: var(--muted); padding: 10px 4px; min-height: 44px; }
-    .fine { font-size: .85rem; color: var(--faint); margin-top: 10px; }
-    .or { text-align: center; color: var(--faint); margin: 18px 0 6px; font-size: .9rem; }
-    .note { background: var(--accent-soft); border-radius: 12px; padding: 12px 14px; }
-    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .row form { margin: 0; }
-    .spaced { margin-top: 16px; }
-    .flush { margin: 0; }
-    a { color: var(--accent); }
-    footer { margin-top: 32px; font-size: .85rem; color: var(--faint); text-align: center; }
-    footer a { color: var(--faint); }
+    *, ::before, ::after { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1rem/1.5 "Instrument Sans", system-ui, sans-serif;
+      -webkit-tap-highlight-color: transparent; }
+    .page { position: relative; isolation: isolate; min-height: 100dvh; overflow-x: clip; }
+    .glow { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+    .glow div { position: absolute; inset: 0 auto 0 50%; width: 100%; max-width: 30rem; transform: translateX(-50%); }
+    .glow i { position: absolute; border-radius: 50%; }
+    .glow i:nth-child(1) { top: -80px; right: -90px; width: 340px; height: 340px;
+      background: radial-gradient(circle, rgb(var(--glow-sage) / calc(.5 * var(--glow))), transparent 68%); }
+    .glow i:nth-child(2) { bottom: 200px; left: -120px; width: 320px; height: 320px;
+      background: radial-gradient(circle, rgb(var(--glow-rose) / calc(.4 * var(--glow))), transparent 68%); }
+    .glow i:nth-child(3) { top: 50%; left: -140px; width: 380px; height: 380px;
+      background: radial-gradient(circle, rgb(var(--glow-peach) / calc(.42 * var(--glow))), transparent 68%); }
+    main { display: flex; flex-direction: column; gap: 1rem; max-width: 30rem; margin: 0 auto;
+      padding: max(2.25rem, calc(env(safe-area-inset-top) + .75rem)) 1.25rem 2.5rem; }
+    h1, h2, p, ul, form, fieldset { margin: 0; padding: 0; }
+    h1 { font: 400 2.375rem/1.04 "Instrument Serif", Georgia, serif; letter-spacing: -.015em; text-wrap: pretty; overflow-wrap: anywhere; }
+    h2 { font-size: 1rem; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; }
+    a { color: var(--sage); font-weight: 600; }
+    .icon { flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .rings { flex: none; fill: none; stroke: var(--sage); stroke-width: 2.4; }
+    .brand { display: inline-flex; align-items: center; gap: .5rem; font-size: 1.0625rem; font-weight: 700; letter-spacing: -.01em; }
+    .pair { display: flex; align-items: center; margin-top: 1.625rem; }
+    .pair .rings { margin: 0 -2px; }
+    .avatar, .empty { display: flex; align-items: center; justify-content: center; flex: none; width: 3.5rem; height: 3.5rem; border-radius: 50%;
+      font-size: 1.25rem; font-weight: 700; }
+    .empty { border: 1.5px dashed var(--sage); }
+    {% for tone in range(6) %}.av-{{ tone }} { background: var(--av-{{ tone }}); color: var(--av-{{ tone }}-ink); }
+    {% endfor %}
+    .lede { font-size: .96875rem; color: var(--muted); }
+    .stack { display: flex; flex-direction: column; gap: .625rem; }
+    .glass { background: var(--glass); border: 1px solid var(--glass-line); border-radius: 1.625rem; box-shadow: var(--glass-shadow);
+      -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%); padding: 1.125rem; }
+    .form { display: flex; flex-direction: column; gap: .875rem; padding: 1.25rem; }
+    .panel { display: flex; flex-direction: column; align-items: flex-start; gap: .875rem; margin-top: 12vh; padding: 1.625rem; border-radius: 2rem; }
+    .tile { display: flex; align-items: center; justify-content: center; width: 4rem; height: 4rem; border-radius: 1.375rem;
+      background: var(--sage-soft); color: var(--sage); }
+    .suggested { display: flex; align-items: center; gap: .625rem; }
+    .suggested > div { flex: 1; min-width: 0; }
+    .over { font-size: .71875rem; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--faint); }
+    .suggested strong { display: block; font-size: 1.0625rem; font-weight: 700; } /* a block, so ::first-letter applies */
+    .suggested strong::first-letter { text-transform: uppercase; }
+    .chip { display: inline-flex; align-items: center; height: 1.625rem; padding: 0 .625rem; border-radius: 999px; background: var(--sage-soft);
+      color: var(--sage-deep); font-size: .78125rem; font-weight: 600; white-space: nowrap; }
+    .fine { font-size: .8125rem; color: var(--faint); }
+    .facts { display: flex; flex-direction: column; gap: .625rem; list-style: none; font-size: .875rem; }
+    .facts li { display: flex; gap: .625rem; }
+    .facts .icon { margin-top: 2px; color: var(--sage); }
+    .facts.kept .icon { color: var(--faint); }
+    .gap { margin-top: .5rem; }
+    .field { display: flex; flex-direction: column; gap: .4375rem; }
+    label { font-size: .875rem; font-weight: 600; }
+    input, select { width: 100%; min-height: 3.125rem; padding: 0 1rem; font: inherit; color: var(--ink); background: var(--field);
+      border: 1px solid var(--field-line); border-radius: 1rem; box-shadow: inset 0 1px 2px rgb(52 44 36 / .06); }
+    ::placeholder { color: var(--placeholder); opacity: 1; }
+    .select { position: relative; display: block; }
+    .select select { appearance: none; -webkit-appearance: none; padding-right: 2.75rem; text-overflow: ellipsis; cursor: pointer; }
+    .select .icon { position: absolute; top: 50%; right: .875rem; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+    :focus-visible { outline: 3px solid color-mix(in srgb, var(--sage) 45%, transparent); outline-offset: 2px; }
+    .button { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; border: 0; border-radius: 999px; cursor: pointer;
+      font: 600 .9375rem/1.3 "Instrument Sans", system-ui, sans-serif; letter-spacing: -.005em; text-decoration: none; text-align: center; overflow-wrap: anywhere; }
+    .primary { width: 100%; min-height: 3.375rem; padding: .5rem 1.375rem; font-size: 1.03125rem; color: #fff; background: var(--primary); box-shadow: var(--lift); }
+    .tonal { width: 100%; min-height: 2.875rem; padding: .5rem 1.125rem; color: var(--sage-deep); background: var(--sage-tint); }
+    .quiet { min-height: 2.375rem; padding: 0 .625rem; font-size: .875rem; color: var(--muted); background: none; }
+    .or { display: flex; align-items: center; gap: .75rem; font-size: .8125rem; color: var(--muted); }
+    .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+    .centre { align-self: center; font-size: .90625rem; text-decoration: none; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 .25rem; }
+    .row .fine { color: var(--muted); }
+    .note { padding: .75rem 1rem; border-radius: 1rem; font-size: .84375rem; color: var(--amber); background: var(--amber-soft); }
+    footer { display: flex; justify-content: center; gap: 1.125rem; margin-top: 1rem; font-size: .8125rem; }
+    footer a { color: var(--muted); text-decoration: none; }
   </style>
 </head>
 <body>
+<div class="page">
+<div class="glow" aria-hidden="true"><div><i></i><i></i>{% if state == "valid" %}<i></i>{% endif %}</div></div>
 <main>
-  <div class="brand" aria-label="StayClose">
-    <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="12" cy="16" r="8" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="20" cy="16" r="8" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>
-    StayClose
-  </div>
+  <div class="brand">{{ rings(26) }} StayClose</div>
 
   {% if state == "valid" %}
-    <h1>{{ inviter }} would like to stay close with you</h1>
-    <p class="lede">StayClose is a gentle way to keep in touch with the people who matter. No feeds,
-      no streaks, no pressure. Every so often it reminds you both to say hello.</p>
+    <div class="pair" aria-hidden="true">
+      <span class="avatar av-{{ inviter_tone }}">{{ inviter_initials }}</span>{{ rings(32) }}
+      {%- if viewer %}<span class="avatar av-{{ viewer_tone }}">{{ viewer_initials }}</span>{% else %}<span class="empty"></span>{% endif %}
+    </div>
+    <div class="stack">
+      <h1>{{ inviter }} would like to stay close with you</h1>
+      <p class="lede">StayClose is a gentle way to keep in touch with the people who matter. No feeds, no streaks, no
+        pressure. Every so often it reminds you both to say hello.</p>
+    </div>
 
-    <div class="card">
-      <div class="rhythm"><span>Suggested rhythm:</span> <strong>{{ rhythm }}</strong></div>
+    <section class="glass stack">
+      <div class="suggested">
+        <div><p class="over">Suggested rhythm</p><strong>{{ rhythm }}</strong></div>
+        <span class="chip">{{ layer_label }}</span>
+      </div>
       <p class="fine">If you pick a different rhythm, you'll both use the slower one.</p>
-    </div>
+    </section>
 
-    <div class="card">
-      <h2>What {{ inviter }} will see</h2>
-      <ul class="see yes">
-        <li>Whether you're “Open to hearing from you” or “Slow to reply right now” (you can turn this off)</li>
-        <li>A one-line life update, if you write one</li>
-        <li>Catch-ups either of you logs together</li>
+    <section class="glass stack">
+      <h2>What {{ inviter_first }} will see</h2>
+      <ul class="facts">
+        <li>{{ icon("check") }} Whether you're “Open” or “Slow to reply” (you can turn this off)</li>
+        <li>{{ icon("check") }} A one-line life update, if you write one</li>
+        <li>{{ icon("check") }} Catch-ups either of you logs</li>
       </ul>
-      <h2 class="spaced">What stays private</h2>
-      <ul class="see no">
-        <li>Your private notes, or anyone else you stay close with</li>
-        <li>When you were last online, or whether you've read anything</li>
-        <li>That you paused, left or blocked: neither of you is ever told</li>
+      <h2 class="gap">What stays private</h2>
+      <ul class="facts kept">
+        <li>{{ icon("lock") }} Your private notes, or anyone else you stay close with</li>
+        <li>{{ icon("lock") }} When you were last online, or whether you've read anything</li>
+        <li>{{ icon("lock") }} That you paused, left or blocked: neither of you is ever told</li>
       </ul>
-    </div>
+    </section>
 
     {% if message %}<p class="note" role="alert">{{ message }}</p>{% endif %}
 
     {% if viewer %}
-      <form method="post" action="/i/{{ token }}/accept">
-        <label for="rhythm">How close are you?</label>
-        <select id="rhythm" name="rhythm">
-          {% for o in options %}<option value="{{ o.days }}" {% if o.selected %}selected{% endif %}>{{ o.label }}: {{ o.describe }}</option>{% endfor %}
-        </select>
+      <form class="glass form" method="post" action="/i/{{ token }}/accept">
+        {{ closeness() }}
         {% if reconnecting %}
           <p class="fine">“{{ reconnecting }}” is already in your circle. Your notes and catch-ups carry over.</p>
         {% endif %}
         {% if link_options %}
-          <label for="link">Already in your circle?</label>
-          <select id="link" name="link_contact_id">
-            <option value="">Add {{ inviter }} as someone new</option>
-            {% for c in link_options %}<option value="{{ c.id }}">That's my “{{ c.display_name }}”</option>{% endfor %}
-          </select>
+          <div class="field">
+            <label for="link">Already in your circle?</label>
+            <span class="select">
+              <select id="link" name="link_contact_id">
+                <option value="">Add {{ inviter }} as someone new</option>
+                {% for c in link_options %}<option value="{{ c.id }}">That's my “{{ c.display_name }}”</option>{% endfor %}
+              </select>
+              {{ icon("down", 18) }}
+            </span>
+          </div>
         {% endif %}
-        <button class="primary" type="submit">Stay close as {{ viewer.display_name }}</button>
+        <button class="button primary" type="submit">Stay close as {{ viewer.display_name }}</button>
       </form>
     {% else %}
-      <form method="post" action="/i/{{ token }}/guest">
-        <label for="name">Your name</label>
-        <input id="name" name="name" required maxlength="80" autocomplete="given-name" placeholder="The name {{ inviter }} knows you by">
-        <label for="rhythm">How close are you?</label>
-        <select id="rhythm" name="rhythm">
-          {% for o in options %}<option value="{{ o.days }}" {% if o.selected %}selected{% endif %}>{{ o.label }}: {{ o.describe }}</option>{% endfor %}
-        </select>
+      <form class="glass form" method="post" action="/i/{{ token }}/guest">
+        <div class="field">
+          <label for="name">Your name</label>
+          <input id="name" name="name" required maxlength="80" autocomplete="given-name" placeholder="The name {{ inviter_first }} knows you by">
+        </div>
+        {{ closeness() }}
         <input type="hidden" name="tz" id="tz" value="">
-        <button class="primary" type="submit">Stay close, just with my name</button>
+        <button class="button primary" type="submit">Stay close, just with my name</button>
         <p class="fine">No password and nothing to install. Add an email or a passkey later if you'd like to keep your account.</p>
       </form>
       <div class="or">or</div>
-      <form method="post" action="/i/{{ token }}/email">
-        <label for="email">Sign in with email</label>
-        <input id="email" type="email" name="email" required autocomplete="email" placeholder="you@example.com">
-        <button class="secondary" type="submit">Email me a sign-in link</button>
+      <form class="glass form" method="post" action="/i/{{ token }}/email">
+        <div class="field">
+          <label for="email">Sign in with email</label>
+          <input id="email" type="email" name="email" required autocomplete="email" placeholder="you@example.com">
+        </div>
+        <button class="button tonal" type="submit">{{ icon("mail", 18) }} Email me a sign-in link</button>
       </form>
-      <p class="fine"><a href="/login?next=/i/{{ token }}">I already use StayClose (passkey or email)</a></p>
+      <a class="centre" href="/login?next=/i/{{ token }}">I already use StayClose</a>
     {% endif %}
 
-    <div class="row spaced">
-      <form method="post" action="/i/{{ token }}/decline"><button class="ghost" type="submit">Not now</button></form>
-      <span class="fine flush">{{ inviter }} won't be told.</span>
-      {% if viewer %}<form method="post" action="/i/{{ token }}/block"><button class="ghost" type="submit">Block {{ inviter }}</button></form>{% endif %}
+    <div class="row">
+      <form method="post" action="/i/{{ token }}/decline"><button class="button quiet" type="submit">Not now</button></form>
+      {% if viewer %}<form method="post" action="/i/{{ token }}/block"><button class="button quiet" type="submit">Block {{ inviter_first }}</button></form>{% endif %}
+      <span class="fine">{{ inviter_first }} won't be told.</span>
     </div>
 
   {% elif state == "email_sent" %}
-    <h1>Check your inbox</h1>
-    <p class="lede">We've sent you a sign-in link. Open it on this device and you'll come straight back here to accept {{ inviter }}'s invite.</p>
+    {% call panel("mail", "Check your inbox") %}
+      <p class="lede">We've sent you a sign-in link. Open it on this device and you'll come straight back here to accept {{ inviter }}'s invite.</p>
+    {% endcall %}
 
   {% elif state == "declined" %}
-    <h1>No problem</h1>
-    <p class="lede">{% if inviter %}{{ inviter }} won't be told.{% endif %} If you change your mind, they can send you a new invite later.</p>
+    {% call panel("leaf", "No problem") %}
+      <p class="lede">{% if inviter %}{{ inviter }} won't be told.{% endif %} If you change your mind, open this link again before it expires.</p>
+    {% endcall %}
 
   {% elif state == "blocked" %}
-    <h1>Done</h1>
-    <p class="lede">{{ inviter }} can't invite you again and won't be told. You can undo this in Settings → Blocked.</p>
+    {% call panel("shield", "Done") %}
+      <p class="lede">{{ inviter }} can't invite you again and won't be told. You can undo this in Settings, under Blocked.</p>
+    {% endcall %}
 
   {% elif state == "expired" %}
-    <h1>This invite has expired</h1>
-    <p class="lede">Invites last a week and work once. If you'd like to stay close, ask {{ inviter }} for a fresh link.</p>
+    {% call panel("clock", "This invite has expired") %}
+      <p class="lede">Invites last a week and work once. If you'd like to stay close, ask {{ inviter }} for a fresh link.</p>
+    {% endcall %}
 
   {% elif state == "used" %}
-    <h1>This invite has already been used</h1>
-    <p class="lede">Each invite link works once. <a href="/today">Open StayClose</a></p>
+    {% call panel("check", "This invite has already been used") %}
+      <p class="lede">Each invite link works once.</p>
+      <a class="button primary" href="/today">Open StayClose</a>
+    {% endcall %}
 
   {% elif state == "own" %}
-    <h1>This is your own invite</h1>
-    <p class="lede">Send it to {{ contact_name }} from your messenger. When they accept, you'll stay close together.</p>
+    {% call panel("send", "This is your own invite") %}
+      <p class="lede">Send it to {{ contact_name }} from your messenger. When they accept, you'll stay close together.</p>
+    {% endcall %}
 
   {% elif state == "already_connected" %}
-    <h1>You're already staying close with {{ inviter }}</h1>
-    <p class="lede"><a href="/people">Open StayClose</a></p>
+    {% call panel("leaf", "You're already staying close with " ~ inviter) %}
+      <a class="button primary" href="/people">Open StayClose</a>
+    {% endcall %}
 
   {% else %}
-    <h1>This invite isn't available</h1>
-    <p class="lede">The link may be mistyped, or it's no longer active. <a href="/">What is StayClose?</a></p>
+    {% call panel("clock", "This invite isn't available") %}
+      <p class="lede">The link may be mistyped, or it's no longer active.</p>
+      <a href="/">What is StayClose?</a>
+    {% endcall %}
   {% endif %}
 
-  <footer><a href="/privacy">Privacy</a> · <a href="/">About StayClose</a></footer>
+  <footer><a href="/privacy">Privacy</a><a href="/">About StayClose</a></footer>
 </main>
+</div>
 <script nonce="{{ nonce }}">
   (function () {
     var el = document.getElementById("tz");

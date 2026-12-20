@@ -232,7 +232,7 @@ def send_nudge(db: Session, user: AppUser, conn: Connection, now: datetime) -> N
     my_contact = next((c for c in linked_contacts(db, conn) if c.owner_id == user.id), None)
     cadence = Relationship(my_contact).cadence() if my_contact else conn.shared_cadence_days
     if not can_send_nudge(conn, me, other, cadence, now):
-        raise AppError(429, "nudge_rate", "You've already sent a 💛 recently. Once per rhythm is plenty.")
+        raise AppError(429, "nudge_rate", "You've already sent one recently. Once per rhythm is plenty.")
     nudge = Nudge(connection_id=conn.id, sender_id=user.id, recipient_id=other.user_id,
                   created_at=now)
     me.last_nudge_sent_at = now

@@ -61,6 +61,15 @@ export async function subscribeToPush(vapidPublicKey: string): Promise<PushSubsc
   return subscription.toJSON();
 }
 
+/** How to refer to the thing in the user's hand: "Notifications on this iPhone". */
+export function deviceNoun(): string {
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return "iPhone";
+  if (/iPad/.test(ua) || isIOS()) return "iPad";
+  if (/Android/.test(ua)) return "phone";
+  return /Mac/.test(ua) ? "Mac" : "computer";
+}
+
 /** This browser's current push subscription, if it has one (never prompts). */
 export async function currentPushSubscription(): Promise<PushSubscription | null> {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) return null;

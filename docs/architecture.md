@@ -101,4 +101,12 @@ Each user has a random 256-bit data key, stored wrapped with AES-256-GCM under a
 
 ## Frontend
 
-React 19, React Router, TanStack Query, Tailwind 4 and SimpleWebAuthn. Mobile-first with a bottom tab bar, safe-area insets, light and dark themes, 44–48px touch targets, and no red anywhere. Reach-out buttons open the deep link synchronously inside the tap (so mobile browsers keep the user gesture) and log the pending catch-up with a `keepalive` request. The invite share panel lets the user edit the message, then hands it to the Web Share API, WhatsApp, Telegram or the clipboard; StayClose never sends it.
+React 19, React Router, TanStack Query, Tailwind 4 and SimpleWebAuthn. Mobile-first: one phone-width column, a floating tab bar, bottom sheets on native `<dialog>` (centred on wide screens), safe-area insets, and no red anywhere. Reach-out buttons open the deep link synchronously inside the tap (so mobile browsers keep the user gesture) and log the pending catch-up with a `keepalive` request. The invite screen lets the user edit the message, then hands it to the Web Share API, WhatsApp, Telegram or the clipboard; StayClose never sends it. The server keeps only the link's hash, so the link itself travels in that tab's history state: a reload keeps it, and opening the screen without it goes back to the person.
+
+The look lives in three places:
+
+- **`src/index.css`** holds every token (colour, type, radius, glass, glow) for light, dark, and "reduce transparency". Components name tokens, never raw colours.
+- **`src/components/ui.tsx`, `icons.tsx` and `Layout.tsx`** are the kit: glass cards, buttons, fields, sheets, the design's own icon set, and the four light arrangements behind the glass.
+- **`src/lib/circle.ts`** is the geometry for the drawing of your circle. It's pure maths with tests: people never overlap, avatars shrink as a ring fills, and a full ring ends in "+N".
+
+Fonts are self-hosted in `public/fonts`, so no visitor's address ever reaches a font service. The server-rendered invite page uses the same files, colours and avatar tones in plain CSS, because it has no build step and must work without JavaScript. If you change a token, change it in both; a test on each side checks that the avatar colours still agree.

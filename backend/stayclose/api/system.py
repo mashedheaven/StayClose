@@ -32,6 +32,7 @@ def public_config() -> dict:
         "vapid_public_key": settings.vapid_public_key or None,
         "telegram_bot_username": settings.telegram_bot_username or None,
         "contact_limit": settings.free_tier_contact_limit,
+        "deletion_grace_days": settings.deletion_grace_days,
         "dpo": {"name": settings.dpo_name, "email": settings.dpo_email},
         "layers": [{"size": layer.size, "label": layer.label, "description": layer.description,
                     "default_cadence_days": layer.default_cadence_days}

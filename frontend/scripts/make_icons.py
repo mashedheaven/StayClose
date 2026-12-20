@@ -10,14 +10,18 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 OUT = Path(__file__).resolve().parent.parent / "public"
-SAGE = (79, 122, 99)
-PAPER = (251, 248, 243)
-INK = (43, 38, 34)
-MUTED = (107, 98, 90)
+# The design's palette (src/index.css).
+PRIMARY = (47, 84, 67)
+SAGE = (61, 106, 83)
+PAPER = (243, 240, 234)
+INK = (35, 32, 29)
+MUTED = (90, 82, 75)
 WHITE = (255, 255, 255)
+GLOW_SAGE = (134, 180, 153)
+GLOW_PEACH = (240, 196, 156)
 SS = 4  # supersampling factor for smooth edges
 
 
@@ -32,28 +36,43 @@ def icon(size: int, *, maskable: bool = False, rounded: bool = True) -> Image.Im
     img = Image.new("RGBA", (big, big), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
     if maskable or not rounded:
-        draw.rectangle((0, 0, big, big), fill=SAGE)
+        draw.rectangle((0, 0, big, big), fill=PRIMARY)
     else:
-        draw.rounded_rectangle((0, 0, big - 1, big - 1), radius=big * 0.22, fill=SAGE)
+        draw.rounded_rectangle((0, 0, big - 1, big - 1), radius=big * 0.22, fill=PRIMARY)
     scale = 0.62 if maskable else 0.8  # keep the mark inside the maskable safe zone
     r = big * 0.25 * scale
     rings(draw, big / 2, big / 2, r, big * 0.055 * scale, WHITE)
     return img.resize((size, size), Image.LANCZOS)
 
 
+def glow(img: Image.Image, cx: int, cy: int, radius: int, color, strength: float) -> None:
+    """A soft radial light, like the ones behind the app's glass."""
+    falloff = ImageChops.invert(Image.radial_gradient("L")).resize((radius * 2, radius * 2), Image.BICUBIC)
+    mask = falloff.point(lambda v: int(max(0, v - 80) / 175 * 255 * strength))
+    img.paste(Image.new("RGB", mask.size, color), (cx - radius, cy - radius), mask)
+
+
+def font(name: str, size: int, weight: int | None = None) -> ImageFont.FreeTypeFont:
+    face = ImageFont.truetype(OUT / "fonts" / f"{name}.woff2", size)
+    if weight:
+        face.set_variation_by_axes([weight])
+    return face
+
+
 def og_image() -> Image.Image:
     w, h = 1200, 630
-    big = Image.new("RGB", (w * SS, h * SS), PAPER)
-    draw = ImageDraw.Draw(big)
-    rings(draw, 300 * SS, h / 2 * SS, 120 * SS, 18 * SS, SAGE)
-    img = big.resize((w, h), Image.LANCZOS)
+    img = Image.new("RGB", (w, h), PAPER)
+    glow(img, 120, 60, 460, GLOW_SAGE, 0.6)
+    glow(img, 1060, 620, 480, GLOW_PEACH, 0.55)
+    mark = Image.new("L", (w * SS, h * SS), 0)
+    rings(ImageDraw.Draw(mark), 290 * SS, h / 2 * SS, 112 * SS, 17 * SS, 255)
+    img.paste(Image.new("RGB", (w, h), SAGE), (0, 0), mark.resize((w, h), Image.LANCZOS))
     draw = ImageDraw.Draw(img)
-    title = ImageFont.load_default(size=72)
-    body = ImageFont.load_default(size=34)
-    draw.text((520, 210), "StayClose", font=title, fill=INK)
-    draw.text((520, 312), "A gentle way to keep in touch", font=body, fill=MUTED)
-    draw.text((520, 360), "with the people who matter.", font=body, fill=MUTED)
-    draw.text((520, 440), "No feeds. No streaks. No pressure.", font=body, fill=SAGE)
+    draw.text((530, 170), "StayClose", font=font("instrument-serif-latin", 118), fill=INK)
+    body = font("instrument-sans-latin", 37, 400)
+    draw.text((534, 322), "A gentle way to keep in touch", font=body, fill=MUTED)
+    draw.text((534, 372), "with the people who matter.", font=body, fill=MUTED)
+    draw.text((534, 450), "No feeds. No streaks. No pressure.", font=font("instrument-sans-latin", 32, 600), fill=SAGE)
     return img
 
 

@@ -69,11 +69,13 @@ def last_caught_up_date(answer: str | None, today: date) -> date | None:
 
 def describe_cadence(days: int) -> str:
     if days <= 7:
-        return "about once a week"
+        return "about every week"
     if days <= 14:
-        return "every couple of weeks"
+        return "every two weeks"
     if days <= 31:
-        return "about once a month"
+        return "about every month"
+    if days <= 62:
+        return "every two months"
     if days <= 95:
         return "every few months"
     if days <= 190:

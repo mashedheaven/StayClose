@@ -24,7 +24,7 @@ The research write-up was the spec. This page records where the build follows it
 | "Record the result from the provider" | Claim, commit, then send (at most once), plus re-validation at send time. | For gentle nudges, losing one on a crash beats sending one twice. Re-validation drops reminders for people you caught up with, or already reached out to, after planning. |
 | One reminder whenever something falls due | Reminders land on the user's **digest slot** (a chosen time, daily or weekly, moved out of quiet hours), at most one digest per day, at most three people. | The doc asks to batch a user's reminders into a single message and to respect quiet hours. A slot model does both and keeps reminders at a predictable, chosen time. |
 | Pause "sets every membership to paused" when away | Away is checked at evaluation time instead of rewriting member rows. | Coming back restores each connection's own pause state; the effect for friends is identical ("Reminders resting"). |
-| Ignored invites: no re-invite for 90 days | The cooldown counts from **expiry** for both declined and ignored invites. Cancelling an unopened invite has no cooldown. | If a decline started the clock early, the inviter could tell decline from ignore. Cancelling a link that was never seen (for example, sent to the wrong chat) shouldn't penalise anyone. |
+| Ignored invites: no re-invite for 90 days | The wait counts from **expiry**, for declined and ignored invites alike. Cancelling never starts it, but only three links per person fit in any 90 days. | If a decline started the clock early, the inviter could tell decline from ignore. If cancelling cost more once a link had been opened, it would work as a read receipt. The limit keeps cancelling from becoming a way round the wait. |
 | Fixed session length | Sliding 90-day sessions, extended at most once a week. | The app is meant to be opened a few times a month, so a fixed expiry would sign people out of a working PWA. |
 | `citext` email column | Emails lower-cased in the app, with a unique constraint. | Same behaviour, with no database extension needed. |
 
@@ -63,6 +63,36 @@ A second, line-by-line review against the doc's promises turned up these. Each n
     - `HEAD` works for health checks;
     - email carries `Date`/`Message-ID` headers;
     - the add-your-email confirmation no longer reads like a sign-in link.
+
+## The redesign
+
+The interface follows a design canvas: 24 screens, drawn at phone size, in light. It's built to match, with these deliberate differences:
+
+| On the canvas | In the app | Why |
+|---|---|---|
+| Light only | Light as drawn, plus a dark version in the same language | The app already followed the device's theme. Text meets the WCAG AA contrast minimum in both (4.5:1, or 3:1 for large text), measured where it actually sits on every screen, sheet and invite page. |
+| Fonts from Google | The same fonts, self-hosted | The privacy page says we share nothing, and the app's security policy only allows its own files. |
+| "What Maya sees when they open it" | "What Maya sees if they say yes" | Opening an invite reveals only who sent it. Status and catch-ups are shared after accepting. |
+| Reminder channels show "On" | "On" opens test, turn off, use first and remove | The canvas had no way to turn a channel off, which every email digest promises. |
+| Privacy text on the people you add | Adds "We use it only to remind you" | The purpose limit is a PDPA commitment the previous policy made. |
+| Rose button text `#a1435b` | `#973a52` | 4.3:1 on its own tint, just under the 4.5:1 minimum. |
+| Small labels in `#6f665d` directly on the glows, and on the tab bar | The next shade, `#5a524b` | They dropped to 3.8:1 over a glow's centre, and to 3.6:1 when a dark button scrolled beneath the bar. On cards they're unchanged. |
+| "Here is what the link opens", after asking for a sign-in link | Left out | It only steps through the prototype; the real page needs the link from the email. |
+
+It also changed some behaviour:
+
+- **Reminders name people.** A notification reads "Maya and Arjun might enjoy hearing from you", exactly as onboarding previews it, instead of "2 people might love to hear from you".
+- **A pause ends on the day it says.** "For two weeks" now means back in 14 days; it used to be 15.
+- **WhatsApp contacts get a video call button.** Like the voice note, it opens the chat, where the call is one tap away.
+
+## Found while checking the redesign
+
+The invite page promises that the inviter won't be told if you say "Not now", and that nobody sees whether you've read anything. Two things broke that, both since the first version:
+
+16. **A declined invite gave itself away.** Its link switched to "This invite has expired" at once, and the inviter holds that link too. Opening it showed that the friend had declined or blocked them, while the app still said "Invite sent". A declined link now works until it expires, which also leaves room for a change of mind.
+17. **Cancelling an invite worked as a read receipt.** Once the link had been opened, the inviter had to wait 90 days to send another; before that, they could send one straight away. Cancelling now always allows a new link, up to three per person in any 90 days.
+
+The tests compare everything an inviter can see (the app, their own link, and that link in a private window) after the friend ignores, opens, declines or blocks it.
 
 ## Not built (by design, per the doc's MVP scope)
 

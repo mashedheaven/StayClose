@@ -11,12 +11,12 @@ This repository is the portfolio MVP from the research write-up ("StayClose: Is 
 | Area | What it does |
 |---|---|
 | **Single-player core** | People you add are private records: name, closeness layer, optional encrypted handle and notes. Rhythms follow Dunbar's layers (inner 5 ≈ weekly, 15 ≈ monthly, 50 ≈ quarterly, 150 ≈ yearly). The circle is capped at 15, the science-backed size of a close circle. |
-| **Today screen** | One to three people at most, the most overdue relative to their own rhythm first. Voice-first one-tap buttons (`wa.me`, `t.me`, `signal.me`, `tel:`, `sms:`, `facetime-audio:`). A tap logs a *pending* catch-up; "Did you and Alex catch up? 👍 / Not yet" confirms it. No streaks, no scores, no red badges, no "overdue". |
+| **Today screen** | One to three people at most, the most overdue relative to their own rhythm first. Voice-first one-tap buttons (`wa.me`, `t.me`, `signal.me`, `tel:`, `sms:`, `facetime-audio:`). A tap logs a *pending* catch-up; "Did you and Alex catch up?" (yes, or not yet) confirms it. No streaks, no scores, no red badges, no "overdue". |
 | **Reminder engine** | Due dates are stored, not scanned for. Per-user advisory locks plus `FOR UPDATE SKIP LOCKED`; idempotent planning with `INSERT … ON CONFLICT DO NOTHING`; at most one reminder per relationship per cycle and one digest per day. Quiet hours, IANA time zones, daily or weekly digests, claim-then-send (at most once). Runs as a worker loop or from `POST /tasks/tick`. |
 | **Channels** | Web push (VAPID, Declarative Web Push payload, iOS Home Screen coach), Telegram bot (answer from the reminder: "👍 Caught up" / "Not this week"), and email. Channels are tried in order, and dead push subscriptions are disabled. |
-| **Mutual upgrade** | Single-use 128-bit invite tokens, stored hashed, valid 7 days, at most 10 open, 90-day cooldown. A server-rendered invite page with link previews says exactly what each person will and won't see. Accept with just a name (guest), an email link or a passkey. The slower rhythm wins. Catch-ups logged by both people within 48 hours are merged. |
+| **Mutual upgrade** | Single-use 128-bit invite tokens, stored hashed, valid 7 days, at most 10 open and three per person in 90 days. The inviter never learns whether a link was opened or declined. A server-rendered invite page with link previews says exactly what each person will and won't see. Accept with just a name (guest), an email link or a passkey. The slower rhythm wins. Catch-ups logged by both people within 48 hours are merged. |
 | **Safety** | Visible status is only "Open" or "Slow to reply" (plus a one-line update), shown after a random delay of up to 24 hours. Private modes (active, quiet, away) are never shown. Pausing is invisible and leaving looks like an endless pause. Blocking is silent. "Thinking of you 💛" is opt-in by the recipient, limited to once per rhythm, and never a push. One tap leaves every connection at once. Support resources sit on the status screen. |
-| **Privacy** | Envelope encryption for handles and notes (a per-user data key wrapped by a master key), JSON export, account deletion with a 30-day grace period (friends fall back to private records), an owner-only status audit log, no contact upload, and no messages ever sent to non-users. PDPA-first privacy policy and DPO page. |
+| **Privacy** | Envelope encryption for handles and notes (a per-user data key wrapped by a master key), JSON export, account deletion with a 30-day grace period (friends fall back to private records), an owner-only status audit log, no contact upload, and no messages ever sent to non-users. PDPA-first privacy policy with the Data Protection Officer's contact. |
 | **Auth** | Email magic links (single-use, 15 minutes, redeemed by POST so link scanners can't burn them, no account enumeration) and passkeys (WebAuthn). Cookie sessions with sliding expiry, CSRF origin checks, and CSP on server-rendered pages. |
 | **Metrics** | Invite funnel (sent → opened → accepted → first shared catch-up, ignoring link-preview bots), invite adoption, and the north star: the share of active relationships with a *confirmed* catch-up within their rhythm. Taps are reported separately. |
 
@@ -133,7 +133,8 @@ backend/
   tests/               pytest (real Postgres, frozen clock)
 frontend/
   src/pages            Today, People, Person, Status, Settings, onboarding, auth
-  src/components       UI kit, reach buttons, invite card, connection panel
+  src/components       UI kit, icons, the circle drawing, channels, connection panel
+  public/fonts         Instrument Sans and Instrument Serif (SIL OFL), self-hosted
   public/sw.js         service worker (push + offline shell)
 docs/                  architecture, threat model, decisions
 ```

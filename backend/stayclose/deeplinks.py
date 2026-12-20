@@ -67,20 +67,21 @@ def reach_actions(kind: str | None, handle: str | None) -> list[ReachAction]:
     if kind == "whatsapp":
         chat = f"https://wa.me/{digits}"
         return [
-            ReachAction("voice_note", "Send a voice note", chat),
+            ReachAction("voice_note", "Voice note", chat),
             ReachAction("call", "Call", f"tel:{handle}"),
+            ReachAction("video", "Video call", chat),  # one tap away, at the top of the chat
             ReachAction("text", "Message on WhatsApp", chat),
         ]
     if kind == "telegram":
         chat = f"https://t.me/{handle}"
         return [
-            ReachAction("voice_note", "Send a voice note", chat),
+            ReachAction("voice_note", "Voice note", chat),
             ReachAction("text", "Message on Telegram", chat),
         ]
     if kind == "signal":
         chat = f"https://signal.me/#p/{handle}"
         return [
-            ReachAction("voice_note", "Send a voice note", chat),
+            ReachAction("voice_note", "Voice note", chat),
             ReachAction("text", "Message on Signal", chat),
         ]
     if kind == "sms":

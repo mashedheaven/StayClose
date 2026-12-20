@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     max_open_invites: int = 10
     invite_ttl_days: int = 7
     reinvite_cooldown_days: int = 90
+    max_links_per_person: int = 3  # within one cooldown, so cancelling can't be used to keep asking
     max_people_per_digest: int = 3
     deletion_grace_days: int = 30
     status_delay_max_hours: int = 24

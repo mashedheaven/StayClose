@@ -118,6 +118,8 @@ def _mount_spa(app: FastAPI, dist: Path) -> None:
             headers = {}
             if path.startswith("assets/"):
                 headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            elif path.startswith("fonts/"):  # stable names, shared with the invite page
+                headers["Cache-Control"] = "public, max-age=2592000"
             elif path in ("sw.js", "manifest.webmanifest"):
                 headers["Cache-Control"] = "no-cache"
             return FileResponse(candidate, headers=headers)

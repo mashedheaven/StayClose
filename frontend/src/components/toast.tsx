@@ -14,10 +14,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={show}>
       {children}
-      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] z-50 flex justify-center px-4">
-        {message && (
-          <div className="rise rounded-full bg-ink px-5 py-3 text-sm font-medium text-paper shadow-lg">{message}</div>
-        )}
+      <div
+        aria-live="polite"
+        className="pointer-events-none fixed inset-x-0 bottom-[calc(max(1.375rem,env(safe-area-inset-bottom))+5.25rem)] z-50 flex justify-center px-5"
+      >
+        {message && <div className="rise rounded-[1.375rem] bg-ink px-5 py-3 text-center text-note font-semibold text-paper shadow-lg">{message}</div>}
       </div>
     </ToastContext.Provider>
   );

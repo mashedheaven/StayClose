@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
+from html import unescape
 
 from sqlalchemy import select
 
@@ -39,7 +41,7 @@ def test_invite_token_is_random_single_use_and_stored_hashed(client, sf):
     person = add_person(client, "Alex")
     data, token = invite_for(client, person["id"])
     assert data["url"] == f"http://localhost:5173/i/{token}" and len(token) >= 22
-    assert token in data["share_text"] and data["share_text"].startswith("Hey Alex!")
+    assert token in data["share_text"] and data["share_text"].startswith("Hey Alex, ")
     with sf() as db:
         invite = db.scalar(select(Invite))
         assert invite.token_hash == hash_token(token)
@@ -59,10 +61,14 @@ def test_landing_page_previews_well_and_ignores_link_preview_bots(app, client, s
 
     page = visitor.get(f"/i/{token}", headers={"User-Agent": BROWSER_UA})
     assert "Sam Tan would like to stay close with you" in page.text
-    assert "What Sam Tan will see" in page.text and "What stays private" in page.text
+    assert "What Sam will see" in page.text and "What stays private" in page.text
     # Regression: "no-referrer" made real browsers send `Origin: null` on the page's own forms.
     assert page.headers["referrer-policy"] == "same-origin"
-    assert "script-src 'nonce-" in page.headers["content-security-policy"]
+    policy = page.headers["content-security-policy"]
+    assert "script-src 'nonce-" in policy and "font-src 'self'" in policy
+    # The policy blocks style attributes, and nothing may load from another site.
+    assert " style=" not in page.text
+    assert not re.findall(r"(?:src|href|url)[=(]\"https?://(?!localhost:5173)", page.text)
     assert events(sf).count("invite_opened") == 1
 
 
@@ -152,17 +158,73 @@ def test_expiry_then_a_90_day_cooldown(app, client, sf, clock):
     assert client.post(f"/api/people/{person['id']}/invite").status_code == 201
 
 
-def test_declining_is_invisible_to_the_inviter(app, client, sf, clock):
+REACTIONS = ("ignore", "open", "decline", "block")
+
+
+def receive(app, sf, reaction: str, token: str) -> None:
+    """What the friend does with the link they were sent."""
+    if reaction == "ignore":
+        return
+    friend = make_client(app)
+    sign_in(friend, sf, f"{reaction}@example.com", "Alex")
+    assert "Stay close as Alex" in friend.get(f"/i/{token}", headers={"User-Agent": BROWSER_UA}).text
+    if reaction in ("decline", "block"):
+        assert "won't be told" in friend.post(f"/i/{token}/{reaction}").text
+
+
+def test_a_link_never_shows_how_it_was_received(app, client, sf, clock):
+    """The inviter holds the link too, so hiding a decline in the app isn't enough: their own
+    link has to look the same as well, signed in or in a private window."""
+    sign_in(client, sf, "sam@example.com", "Sam")
+    sent = {}
+    for reaction in REACTIONS:
+        person = add_person(client, "Alex")
+        _, token = invite_for(client, person["id"])
+        receive(app, sf, reaction, token)
+        sent[reaction] = (person["id"], token)
+
+    def seen_by_sam(person_id: str, token: str) -> list:
+        answers = [client.get(f"/api/people/{person_id}").json()["invite"]]
+        for browser in (client, make_client(app)):
+            page = browser.get(f"/i/{token}")
+            answers += [page.status_code, re.sub(r'nonce="[^"]+"', "", page.text.replace(token, ""))]
+        return answers
+
+    for days, state, own_page in ((0, "sent", "This is your own invite"),
+                                  (8, "cooldown", "This invite has expired")):
+        clock.advance(days=days)
+        seen = {reaction: seen_by_sam(*link) for reaction, link in sent.items()}
+        assert seen["ignore"][0]["state"] == state and own_page in seen["ignore"][2]
+        for reaction in REACTIONS:
+            assert seen[reaction] == seen["ignore"], f"{reaction} shows after {days} days"
+
+
+def test_cancelling_never_shows_how_a_link_was_received(app, client, sf):
+    sign_in(client, sf, "sam@example.com", "Sam")
+    after = {}
+    for reaction in REACTIONS:
+        person = add_person(client, "Alex")
+        invite = f"/api/people/{person['id']}/invite"
+        _, token = invite_for(client, person["id"])
+        receive(app, sf, reaction, token)
+        assert client.post(invite).json()["error"]["code"] == "invite_open"
+        client.delete(invite)
+        status = client.get(f"/api/people/{person['id']}").json()["invite"]
+        after[reaction] = (status, client.post(invite).status_code)
+    assert after == {reaction: ({"state": "none", "expires_at": None, "can_invite_after": None}, 201)
+                     for reaction in REACTIONS}
+
+
+def test_a_declined_link_still_works_after_a_change_of_mind(app, client, sf):
     sign_in(client, sf, "sam@example.com", "Sam")
     person = add_person(client, "Alex")
     _, token = invite_for(client, person["id"])
     visitor = make_client(app)
-    page = visitor.post(f"/i/{token}/decline")
-    assert "won't be told" in page.text
-    # Sam still just sees "Invite sent" until it would have expired anyway.
-    assert client.get(f"/api/people/{person['id']}").json()["invite"]["state"] == "sent"
-    clock.advance(days=7, minutes=1)
-    assert client.get(f"/api/people/{person['id']}").json()["invite"]["state"] == "cooldown"
+    assert "open this link again" in visitor.post(f"/i/{token}/decline").text
+    joined = visitor.post(f"/i/{token}/guest", data={"name": "Alex", "rhythm": "30"}, follow_redirects=False)
+    assert joined.status_code == 303 and joined.headers["location"].startswith("/people/")
+    assert client.get(f"/api/people/{person['id']}").json()["invite"]["state"] == "connected"
+    assert "already been used" in make_client(app).get(f"/i/{token}").text  # still only once
 
 
 def test_open_invites_are_limited(client, sf):
@@ -174,17 +236,25 @@ def test_open_invites_are_limited(client, sf):
     assert response.status_code == 429 and response.json()["error"]["code"] == "too_many_invites"
 
 
-def test_cancelling_an_unopened_invite_allows_a_fresh_link(app, client, sf):
+def test_links_to_one_person_are_limited(client, sf, clock):
+    """Cancelling replaces a lost link freely, but can't be used to keep asking."""
     sign_in(client, sf, "sam@example.com", "Sam")
     person = add_person(client, "Alex")
-    invite_for(client, person["id"])
-    assert client.post(f"/api/people/{person['id']}/invite").json()["error"]["code"] == "invite_open"
-    client.delete(f"/api/people/{person['id']}/invite")
-    _, token = invite_for(client, person["id"])  # never opened, so no cooldown
+    invite = f"/api/people/{person['id']}/invite"
+    for _ in range(3):
+        invite_for(client, person["id"])
+        client.delete(invite)
+        clock.advance(days=1)
+    status = client.get(f"/api/people/{person['id']}").json()["invite"]
+    assert status["state"] == "cooldown"
+    assert status["can_invite_after"] == (START + timedelta(days=90)).isoformat()  # from the first link
+    assert client.post(invite).json()["error"]["code"] == "invite_cooldown"
+    invite_for(client, add_person(client, "Jamie")["id"])  # other people aren't affected
 
-    make_client(app).get(f"/i/{token}", headers={"User-Agent": BROWSER_UA})  # now it's been seen
-    client.delete(f"/api/people/{person['id']}/invite")
-    assert client.post(f"/api/people/{person['id']}/invite").json()["error"]["code"] == "invite_cooldown"
+    clock.advance(days=45)
+    assert client.post(invite).json()["error"]["code"] == "invite_cooldown"
+    clock.advance(days=42)  # 90 days after the first link
+    invite_for(client, person["id"])
 
 
 def test_unavailable_states_reveal_nothing(app, client, sf):
@@ -201,11 +271,11 @@ def test_unavailable_states_reveal_nothing(app, client, sf):
 
     person2 = add_person(client, "Alex again")
     _, token2 = invite_for(client, person2["id"])
-    assert "This invite isn't available" in blocked.get(f"/i/{token2}").text
+    assert "This invite isn't available" in unescape(blocked.get(f"/i/{token2}").text)
 
     client.put("/api/me/mode", json={"mode": "away"})
     stranger = make_client(app)
-    assert "This invite isn't available" in stranger.get(f"/i/{token2}").text
+    assert "This invite isn't available" in unescape(stranger.get(f"/i/{token2}").text)
 
 
 def test_accepting_can_link_an_existing_private_contact(app, client, sf):

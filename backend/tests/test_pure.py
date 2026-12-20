@@ -12,6 +12,7 @@ import pytest
 from stayclose.cadence import describe_cadence, effective_cadence, layer_for_cadence, shared_cadence
 from stayclose.channels import Digest, DigestPerson
 from stayclose.channels.email import build_message, magic_link_email, render_digest
+from stayclose.channels.webpush import digest_payload
 from stayclose.config import Settings
 from stayclose.crypto import DecryptionError, FieldCrypto, contact_aad
 from stayclose.deeplinks import InvalidHandle, normalize_handle, reach_actions
@@ -27,6 +28,8 @@ from stayclose.scheduling import (
     send_time,
     slot_on_or_after,
 )
+from stayclose.web.invite_pages import avatar_tone, initials
+from stayclose.wording import digest_title
 
 SG = ZoneInfo("Asia/Singapore")
 NY = ZoneInfo("America/New_York")
@@ -175,7 +178,7 @@ class TestDeepLinks:
 
     def test_actions_are_voice_first(self):
         actions = reach_actions("whatsapp", "+6591234567")
-        assert [a.medium for a in actions] == ["voice_note", "call", "text"]
+        assert [a.medium for a in actions] == ["voice_note", "call", "video", "text"]
         assert actions[0].url == "https://wa.me/6591234567"
         assert reach_actions("signal", "+6591234567")[0].url == "https://signal.me/#p/+6591234567"
         assert reach_actions("facetime", "a@b.co")[0].url.startswith("facetime-audio:")
@@ -218,9 +221,30 @@ class TestCrypto:
             FieldCrypto(os.urandom(32)).unwrap(wrapped)
 
 
-def test_rhythm_wording_covers_slow_rhythms():
-    assert describe_cadence(365) == "about once a year"
-    assert describe_cadence(730) == "every couple of years"
+def test_rhythm_wording():
+    # The same words as RHYTHMS in frontend/src/lib/format.ts.
+    assert [describe_cadence(days) for days in (7, 14, 30, 60, 90, 180, 365, 730)] == [
+        "about every week", "every two weeks", "about every month", "every two months",
+        "every few months", "a couple of times a year", "about once a year", "every couple of years"]
+
+
+def test_reminders_name_the_people_in_them():
+    assert digest_title(["Maya"]) == "Maya might enjoy hearing from you"
+    assert digest_title(["Maya", "Arjun"]) == "Maya and Arjun might enjoy hearing from you"
+    assert digest_title(["Maya", "Arjun", "Nadia"]) == "Maya, Arjun and Nadia might enjoy hearing from you"
+    digest = Digest(greeting="Hi Sam", title=digest_title(["Maya", "Arjun"]), open_url="https://x.example/today",
+                    people=[DigestPerson("1", "Maya"), DigestPerson("2", "Arjun")],
+                    more_count=2, reassurance="They'd love it.")
+    notification = digest_payload(digest)["notification"]
+    assert notification["title"] == "Maya and Arjun might enjoy hearing from you"
+    assert notification["body"] == "They'd love it. (+2 more in the app)"  # names aren't repeated
+
+
+def test_avatars_match_the_app():
+    # The same names and values as "keeps one colour per person" in frontend/src/lib/lib.test.ts.
+    names = ["Sam", "Maya Lin", "Arjun Rao", "Nadia Haddad", "Zoë Ångström", "陈伟"]
+    assert [avatar_tone(name) for name in names] == [1, 3, 2, 1, 2, 5]
+    assert [initials(name) for name in names] == ["S", "ML", "AR", "NH", "ZÅ", "陈"]
 
 
 def test_email_digest_offers_a_slower_rhythm_and_a_way_to_stop():

@@ -32,6 +32,7 @@ export interface PublicConfig {
   vapid_public_key: string | null;
   telegram_bot_username: string | null;
   contact_limit: number;
+  deletion_grace_days: number;
   dpo: { name: string; email: string };
   layers: LayerInfo[];
 }

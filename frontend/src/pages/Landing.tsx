@@ -1,74 +1,68 @@
-import { HeartHandshake, Lock, Sprout } from "lucide-react";
-import { Link, Navigate, useNavigate } from "react-router";
-import { PlainLayout } from "../components/Layout";
-import { Brand, Button } from "../components/ui";
+import { Link, Navigate } from "react-router";
+import { SampleCircle } from "../components/Circle";
+import { Icon, type IconName } from "../components/icons";
+import { Screen } from "../components/Layout";
+import { Brand, ButtonLink, Card } from "../components/ui";
 import { useMe } from "../lib/queries";
 
-const PRINCIPLES = [
-  {
-    icon: Lock,
-    title: "Private reminders are just for you",
-    body: "Add the people you don't want to drift from. They're never notified, and nothing about them is shared with anyone.",
-  },
-  {
-    icon: HeartHandshake,
-    title: "Shared connections need both of you to say yes",
-    body: "Invite someone to stay close together. Either of you can pause, leave or block at any time, and the other is never told.",
-  },
-  {
-    icon: Sprout,
-    title: "Made to be opened rarely",
-    body: "At most one gentle message a day. No feeds, no streaks, no red badges. We count catch-ups, not screen time.",
-  },
+const PRINCIPLES: { icon: IconName; title: string; body: string }[] = [
+  { icon: "lock", title: "Private reminders are just for you", body: "Add the people you don't want to drift from. They're never notified." },
+  { icon: "heart", title: "Shared connections need both of you", body: "Either of you can pause, leave or block at any time, and the other is never told." },
+  { icon: "leaf", title: "Made to be opened rarely", body: "At most one gentle message a day. No feeds, no streaks, no red badges." },
 ];
 
 export default function Landing() {
   const me = useMe();
-  const navigate = useNavigate();
   if (me.data) return <Navigate to="/today" replace />;
   return (
-    <PlainLayout>
-      <Brand />
-      <section className="rise mt-12">
-        <h1 className="font-serif text-[2.6rem] leading-[1.1] font-semibold tracking-tight">
-          Stay close to the people who matter.
-        </h1>
-        <p className="mt-5 text-lg leading-relaxed text-muted">
-          Every so often, StayClose suggests a voice note or a call to someone you love, then gets out of the way. You keep
-          the conversation where it already lives: WhatsApp, Telegram, the phone.
+    <Screen glow="meadow">
+      <header className="flex items-center justify-between">
+        <Brand />
+        <Link to="/login" className="text-body font-semibold text-sage">Sign in</Link>
+      </header>
+
+      <Card radius="rounded-hero" padding="px-4 pt-4.5" className="mt-1.5 overflow-hidden">
+        <SampleCircle />
+      </Card>
+
+      <section className="mt-2 flex flex-col gap-3">
+        <p className="text-over text-sage uppercase">Gentle reminders, not a feed</p>
+        <h1 className="headline text-[2.75rem]">Stay close to the people who matter.</h1>
+        <p className="text-action text-muted">
+          Every so often, StayClose suggests a voice note or a call to someone you love, then gets out of the way. The
+          conversation stays where it already lives: WhatsApp, Telegram, the phone.
         </p>
-        <div className="mt-8 flex flex-col gap-3">
-          <Button size="lg" onClick={() => navigate("/login")}>
-            Get started
-          </Button>
-          <Link to="/login" className="py-2 text-center font-semibold text-sage">
-            I already have an account
-          </Link>
-        </div>
       </section>
 
-      <section className="mt-12 space-y-3">
-        {PRINCIPLES.map(({ icon: Icon, title, body }) => (
-          <div key={title} className="flex gap-4 rounded-3xl border border-line bg-surface p-5">
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-sage-soft text-sage">
-              <Icon className="size-5" aria-hidden />
+      <div className="mt-1.5 flex flex-col gap-1.5">
+        <ButtonLink to="/login" size="lg" className="w-full">Get started</ButtonLink>
+        <ButtonLink to="/login" variant="text" className="w-full text-sage-deep">I already have an account</ButtonLink>
+      </div>
+
+      <section aria-label="How it works" className="mt-3.5 flex flex-col gap-2.5">
+        {PRINCIPLES.map(({ icon, title, body }) => (
+          <Card key={title} radius="rounded-option" padding="p-4">
+            <div className="flex items-start gap-3.5">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-[0.875rem] bg-sage-soft text-sage">
+                <Icon name={icon} size={20} />
+              </span>
+              <div className="flex min-w-0 flex-col gap-[3px]">
+                <h2 className="text-row leading-[1.3] font-bold tracking-[-0.01em]">{title}</h2>
+                <p className="text-note text-muted">{body}</p>
+              </div>
             </div>
-            <div>
-              <h2 className="font-semibold">{title}</h2>
-              <p className="mt-1 text-[0.95rem] text-muted">{body}</p>
-            </div>
-          </div>
+          </Card>
         ))}
       </section>
 
-      <p className="mt-10 text-sm leading-relaxed text-faint">
-        People consistently underestimate how much others appreciate being reached out to (Liu, Rim, Min &amp; Min, 2022),
-        and a voice builds more connection than text (Kumar &amp; Epley, 2021). StayClose is built on both findings.
+      <p className="mt-2 text-fine text-muted">
+        People underestimate how much others appreciate being reached out to (Liu, Rim, Min &amp; Min, 2022), and a voice
+        builds more connection than text (Kumar &amp; Epley, 2021).
       </p>
-      <footer className="mt-10 flex gap-4 text-sm text-faint">
+      <footer className="flex gap-4.5 text-fine font-semibold text-muted">
         <Link to="/privacy" className="hover:text-ink">Privacy</Link>
         <Link to="/dpo" className="hover:text-ink">Data Protection Officer</Link>
       </footer>
-    </PlainLayout>
+    </Screen>
   );
 }

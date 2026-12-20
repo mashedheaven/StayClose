@@ -236,7 +236,7 @@ def test_caught_up_count_includes_catch_ups_the_friend_logged(app, sf, clock):
     alex.post(f"/api/people/{alex_view['id']}/catch-ups", json={"medium": "call"})
     today = jamie.get("/api/today").json()
     assert today["caught_up_this_month"] == 1
-    assert today["caught_up_line"] == "You've caught up with 1 person this month 🌱"
+    assert today["caught_up_line"] == "You've caught up with 1 person this month"
 
 
 def test_pauses_more_than_two_years_ahead_are_refused(app, sf, clock):

@@ -3,7 +3,7 @@
  * Push payloads use the Declarative Web Push format ({"web_push": 8030, "notification": {...}}).
  * Safari 18.4+ displays those without running this worker; other browsers deliver them here.
  */
-const SHELL = "stayclose-shell-v2";
+const SHELL = "stayclose-shell-v3";
 const ASSETS = "stayclose-assets-v1";
 
 self.addEventListener("install", (event) => {
@@ -27,8 +27,8 @@ self.addEventListener("fetch", (event) => {
   // Never cache the API or the server-rendered invite pages.
   if (/^\/(api|i|tasks|telegram)\//.test(url.pathname)) return;
 
-  if (url.pathname.startsWith("/assets/")) {
-    // Hashed, immutable build output: cache first.
+  if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/fonts/")) {
+    // Hashed build output, and fonts that never change: cache first.
     event.respondWith(
       caches.open(ASSETS).then(async (cache) => {
         const hit = await cache.match(request);

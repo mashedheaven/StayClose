@@ -1,8 +1,8 @@
-import { Lock } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { REACH_KINDS, rhythmOptions } from "../lib/format";
+import { firstName, REACH_KINDS, rhythmLabel, rhythmOptions } from "../lib/format";
 import type { Layer, LayerInfo, ReachKind } from "../lib/types";
-import { Button, Field, Input, Notice, Select, Textarea } from "./ui";
+import { Icon } from "./icons";
+import { Button, Card, Field, Input, Notice, PillChoice, Select, Textarea, TileOption } from "./ui";
 
 export interface PersonValues {
   display_name: string;
@@ -11,33 +11,19 @@ export interface PersonValues {
   reach_kind: ReachKind | "";
   reach_handle: string;
   notes: string;
-  last_caught_up?: string;
+  last_caught_up?: LastCaughtUp;
 }
 
-const LAST_CAUGHT_UP = [
+type LastCaughtUp = "recently" | "this_month" | "few_months" | "long_ago";
+
+const LAST_CAUGHT_UP: { value: LastCaughtUp; label: string }[] = [
   { value: "recently", label: "In the last week" },
   { value: "this_month", label: "This month" },
   { value: "few_months", label: "A few months ago" },
   { value: "long_ago", label: "Longer, or not sure" },
 ];
 
-export function PersonForm({
-  layers,
-  initial,
-  mode,
-  submitting,
-  error,
-  onSubmit,
-  onCancel,
-}: {
-  layers: LayerInfo[];
-  initial?: Partial<PersonValues>;
-  mode: "create" | "edit";
-  submitting: boolean;
-  error: string | null;
-  onSubmit: (values: PersonValues) => void;
-  onCancel?: () => void;
-}) {
+export function PersonForm({ layers, initial, mode, submitting, error, onSubmit }: { layers: LayerInfo[]; initial?: Partial<PersonValues>; mode: "create" | "edit"; submitting: boolean; error: string | null; onSubmit: (values: PersonValues) => void }) {
   const defaultFor = (layer: Layer) => layers.find((l) => l.size === layer)?.default_cadence_days ?? 30;
   const [values, setValues] = useState<PersonValues>({
     display_name: initial?.display_name ?? "",
@@ -49,8 +35,8 @@ export function PersonForm({
     last_caught_up: mode === "create" ? "long_ago" : undefined,
   });
   const set = <K extends keyof PersonValues>(key: K, value: PersonValues[K]) => setValues((v) => ({ ...v, [key]: value }));
-  const name = values.display_name.trim().split(/\s+/)[0] || "them";
-  const rhythms = rhythmOptions(values.cadence_days);
+  const name = values.display_name.trim() ? firstName(values.display_name) : "";
+  const reach = REACH_KINDS.find((k) => k.value === values.reach_kind);
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -58,108 +44,84 @@ export function PersonForm({
   }
 
   return (
-    <form onSubmit={submit}>
-      <Field label="Name">
-        {(id) => (
-          <Input id={id} required maxLength={80} autoComplete="off" value={values.display_name} onChange={(e) => set("display_name", e.target.value)} placeholder="Who do you want to stay close to?" />
-        )}
-      </Field>
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      <Card>
+        <Field label="Name">
+          {(id) => <Input id={id} required maxLength={80} autoComplete="off" value={values.display_name} onChange={(e) => set("display_name", e.target.value)} placeholder="Who do you want to stay close to?" />}
+        </Field>
+      </Card>
 
-      <fieldset className="mt-6">
-        <legend className="mb-2 text-[0.95rem] font-semibold">How close are you?</legend>
-        <div className="grid gap-2">
-          {layers.map((layer) => {
-            const selected = values.layer === layer.size;
-            return (
-              <label
-                key={layer.size}
-                className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition ${selected ? "border-sage bg-sage-soft" : "border-line bg-surface hover:bg-sunken"}`}
-              >
-                <input
-                  type="radio"
-                  name="layer"
-                  value={layer.size}
-                  aria-label={`${layer.label}: ${layer.description}`}
-                  className="mt-1 accent-[var(--color-sage)]"
-                  checked={selected}
-                  onChange={() => setValues((v) => ({ ...v, layer: layer.size, cadence_days: layer.default_cadence_days }))}
-                />
-                <span>
-                  <span className="block font-semibold">{layer.label}</span>
-                  <span className="block text-sm text-muted">{layer.description}</span>
-                </span>
-              </label>
-            );
-          })}
+      <fieldset className="flex min-w-0 flex-col gap-2">
+        <legend className="mb-2 text-note font-semibold">How close are you?</legend>
+        <div className="grid grid-cols-2 gap-2.5">
+          {layers.map((layer) => (
+            <TileOption
+              key={layer.size}
+              name="layer"
+              value={String(layer.size)}
+              checked={values.layer === layer.size}
+              onChange={() => setValues((v) => ({ ...v, layer: layer.size, cadence_days: layer.default_cadence_days }))}
+              title={layer.label}
+              detail={layer.description}
+              note={rhythmLabel(layer.default_cadence_days)}
+            />
+          ))}
         </div>
       </fieldset>
 
-      <Field label="Rhythm" hint="A gentle suggestion, never a deadline. You can change it any time.">
-        {(id) => (
-          <Select id={id} value={values.cadence_days} onChange={(e) => set("cadence_days", Number(e.target.value))}>
-            {rhythms.map((r) => <option key={r.days} value={r.days}>{r.label}</option>)}
-          </Select>
-        )}
-      </Field>
+      <Card padding="p-5">
+        <div className="flex flex-col gap-4.5">
+          <Field label="Rhythm" hint="A gentle suggestion, never a deadline. You can change it any time.">
+            {(id) => (
+              <Select id={id} value={values.cadence_days} onChange={(e) => set("cadence_days", Number(e.target.value))}>
+                {rhythmOptions(values.cadence_days).map((r) => <option key={r.days} value={r.days}>{r.label}</option>)}
+              </Select>
+            )}
+          </Field>
+
+          {values.last_caught_up && (
+            <PillChoice label="When did you last catch up?" options={LAST_CAUGHT_UP} value={values.last_caught_up} onChange={(value) => set("last_caught_up", value)} />
+          )}
+
+          <Field label="How do you usually reach them?" hint="Optional. Used only for one-tap buttons on your own phone.">
+            {(id) => (
+              <Select id={id} value={values.reach_kind} onChange={(e) => set("reach_kind", e.target.value as ReachKind | "")}>
+                <option value="">Skip for now</option>
+                {REACH_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
+              </Select>
+            )}
+          </Field>
+          {reach && (
+            <Field label={reach.value === "telegram" ? "Telegram username" : reach.value === "email" ? "Email" : "Number"}>
+              {(id) => (
+                <Input
+                  id={id}
+                  value={values.reach_handle}
+                  onChange={(e) => set("reach_handle", e.target.value)}
+                  placeholder={reach.placeholder}
+                  inputMode={["whatsapp", "signal", "sms", "phone"].includes(reach.value) ? "tel" : "text"}
+                  autoComplete="off"
+                />
+              )}
+            </Field>
+          )}
+
+          <Field label="Private notes" hint={`Things to ask ${name || "them"} about next time.`}>
+            {(id) => <Textarea id={id} rows={3} maxLength={2000} value={values.notes} onChange={(e) => set("notes", e.target.value)} placeholder="New job, the marathon, her sister's wedding…" />}
+          </Field>
+        </div>
+      </Card>
 
       {mode === "create" && (
-        <fieldset className="mt-6">
-          <legend className="mb-2 text-[0.95rem] font-semibold">When did you last catch up?</legend>
-          <div className="flex flex-wrap gap-2">
-            {LAST_CAUGHT_UP.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                aria-pressed={values.last_caught_up === option.value}
-                onClick={() => set("last_caught_up", option.value)}
-                className={`min-h-10 rounded-full border px-4 text-sm font-medium transition cursor-pointer ${values.last_caught_up === option.value ? "border-sage bg-sage-soft text-ink" : "border-line bg-surface text-muted hover:bg-sunken"}`}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        <p className="flex items-start gap-2 text-small text-muted">
+          <Icon name="lock" size={16} className="mt-0.5 text-sage" />
+          {name ? `${name} isn't` : "They aren't"} notified, and nothing about them is shared with anyone.
+        </p>
       )}
-
-      <Field label="How do you usually reach them?" hint="Optional. Used only for one-tap buttons on your own phone.">
-        {(id) => (
-          <Select id={id} value={values.reach_kind} onChange={(e) => set("reach_kind", e.target.value as ReachKind | "")}>
-            <option value="">Skip for now</option>
-            {REACH_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
-          </Select>
-        )}
-      </Field>
-      {values.reach_kind && (
-        <Field label={values.reach_kind === "telegram" ? "Telegram username" : values.reach_kind === "email" ? "Email" : "Number"}>
-          {(id) => (
-            <Input
-              id={id}
-              value={values.reach_handle}
-              onChange={(e) => set("reach_handle", e.target.value)}
-              placeholder={REACH_KINDS.find((k) => k.value === values.reach_kind)?.placeholder}
-              inputMode={["whatsapp", "signal", "sms", "phone"].includes(values.reach_kind) ? "tel" : "text"}
-              autoComplete="off"
-            />
-          )}
-        </Field>
-      )}
-
-      <Field label="Private notes" hint={`Things to ask ${name} about next time.`}>
-        {(id) => (
-          <Textarea id={id} maxLength={2000} value={values.notes} onChange={(e) => set("notes", e.target.value)} placeholder="New job, the marathon, her sister's wedding…" />
-        )}
-      </Field>
-
-      <p className="mt-6 flex items-start gap-2 text-sm text-muted">
-        <Lock className="mt-0.5 size-4 shrink-0 text-sage" aria-hidden />
-        Only you can see this. {name === "them" ? "They aren't" : `${name} isn't`} notified, and nothing is shared unless you
-        both choose to stay close together.
-      </p>
-      {error && <div className="mt-4"><Notice tone="warm">{error}</Notice></div>}
-      <div className="mt-6 flex gap-2">
-        <Button type="submit" size="lg" busy={submitting}>{mode === "create" ? "Add to my circle" : "Save"}</Button>
-        {onCancel && <Button variant="ghost" onClick={onCancel}>Cancel</Button>}
-      </div>
+      {error && <Notice tone="amber">{error}</Notice>}
+      <Button type="submit" size="lg" className="w-full" busy={submitting}>
+        {mode === "edit" ? "Save" : name ? `Add ${name}` : "Add to my circle"}
+      </Button>
     </form>
   );
 }

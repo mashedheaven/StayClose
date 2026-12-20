@@ -1,56 +1,54 @@
-import { Bell, Share, SquarePlus } from "lucide-react";
 import { Link } from "react-router";
-import { PlainLayout } from "../components/Layout";
-import { Brand } from "../components/ui";
+import { Icon, type IconName } from "../components/icons";
+import { Screen } from "../components/Layout";
+import { Brand, ButtonLink, Card } from "../components/ui";
 import { isIOS, isStandalone } from "../lib/device";
+
+const LAST: { icon: IconName; text: string } = {
+  icon: "bell",
+  text: "Open StayClose from your Home Screen and turn on notifications in Settings.",
+};
 
 /** iPhones only allow web push for web apps added to the Home Screen. This coach screen
  * explains the three taps it takes. */
 export default function Install() {
-  const steps = isIOS()
+  const installed = isStandalone();
+  const steps: { icon: IconName; text: string }[] = isIOS()
     ? [
-        { icon: Share, text: "Tap the Share button in Safari's toolbar." },
-        { icon: SquarePlus, text: "Choose “Add to Home Screen”, then “Add”." },
-        { icon: Bell, text: "Open StayClose from your Home Screen and turn on notifications in Settings." },
+        { icon: "share", text: "Tap the Share button in Safari's toolbar." },
+        { icon: "homescreen", text: "Choose “Add to Home Screen”, then “Add”." },
+        LAST,
       ]
-    : [
-        { icon: SquarePlus, text: "Open your browser menu and choose “Install app” or “Add to Home screen”." },
-        { icon: Bell, text: "Open StayClose from your home screen and turn on notifications in Settings." },
-      ];
+    : [{ icon: "homescreen", text: "Open your browser's menu and choose “Install app” or “Add to Home screen”." }, LAST];
   return (
-    <PlainLayout>
-      <Link to="/today">
-        <Brand />
-      </Link>
-      <div className="rise mt-10">
-        <h1 className="font-serif text-4xl font-semibold tracking-tight">Add StayClose to your Home Screen</h1>
-        {isStandalone() ? (
-          <p className="mt-3 text-muted">You're already using the installed app. You can turn on notifications in Settings.</p>
-        ) : (
-          <>
-            <p className="mt-3 text-muted">
-              It takes a few seconds, opens like an app, and lets reminders arrive as notifications. Prefer not to? Telegram
-              or email work just as well.
-            </p>
-            <ol className="mt-8 space-y-4">
-              {steps.map(({ icon: Icon, text }, index) => (
-                <li key={text} className="flex items-start gap-4 rounded-3xl border border-line bg-surface p-5">
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-sage-soft font-semibold text-sage">
-                    {index + 1}
-                  </span>
-                  <span className="pt-2">
-                    <Icon className="mr-2 inline size-5 align-text-bottom text-sage" aria-hidden />
-                    {text}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </>
-        )}
-        <Link to="/settings" className="mt-8 inline-block font-semibold text-sage underline">
-          Back to settings
-        </Link>
-      </div>
-    </PlainLayout>
+    <Screen glow="meadow">
+      <Link to="/today" className="self-start"><Brand /></Link>
+      <header className="mt-9 flex flex-col gap-2.5">
+        <h1 className="headline text-[2.5rem]">Add StayClose to your Home Screen</h1>
+        <p className="text-lead text-muted">
+          {installed
+            ? "You're already using the installed app. You can turn on notifications in Settings."
+            : "It takes a few seconds, opens like an app, and lets reminders arrive as notifications. Prefer not to? Telegram or email work just as well."}
+        </p>
+      </header>
+      {!installed && (
+        <ol className="mt-2 flex flex-col gap-2.5">
+          {steps.map(({ icon, text }, index) => (
+            <li key={text}>
+              <Card radius="rounded-option" padding="px-4 py-3.5">
+                <div className="flex items-center gap-3.5">
+                  <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-full bg-sage-soft font-bold text-sage-deep">{index + 1}</span>
+                  <p className="flex-1 text-row">{text}</p>
+                  <Icon name={icon} size={22} className="text-sage" />
+                </div>
+              </Card>
+            </li>
+          ))}
+        </ol>
+      )}
+      <ButtonLink to="/settings" variant="text" className="-ml-2.5 self-start text-sage-deep">
+        <Icon name="back" /> Back to settings
+      </ButtonLink>
+    </Screen>
   );
 }

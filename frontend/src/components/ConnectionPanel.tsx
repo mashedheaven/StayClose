@@ -1,26 +1,20 @@
 import { useMutation } from "@tanstack/react-query";
-import { Heart } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { api, errorMessage } from "../lib/api";
-import { firstName, rhythmLabel, rhythmOptions } from "../lib/format";
+import { firstName, formatLongDay, inDays, isoDate, rhythmLabel, rhythmOptions } from "../lib/format";
 import { useRefresh } from "../lib/queries";
 import type { PersonDetail } from "../lib/types";
+import { Icon } from "./icons";
 import { useToast } from "./toast";
-import { Button, Card, Field, Modal, Notice, Select, Textarea, Toggle } from "./ui";
+import { Button, Card, Field, Notice, OptionCard, Rule, Select, Sheet, SheetActions, Textarea, Toggle } from "./ui";
 
 const PAUSES = [
-  { value: "14", label: "For two weeks" },
-  { value: "30", label: "For a month" },
-  { value: "90", label: "For three months" },
-  { value: "open", label: "Until I resume" },
+  { value: "14", days: 14, label: "For two weeks" },
+  { value: "30", days: 30, label: "For a month" },
+  { value: "90", days: 90, label: "For three months" },
+  { value: "open", days: null, label: "Until I resume" },
 ];
-
-function isoDateInDays(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
 
 export function ConnectionPanel({ person }: { person: PersonDetail }) {
   const conn = person.connection!;
@@ -28,10 +22,11 @@ export function ConnectionPanel({ person }: { person: PersonDetail }) {
   const refresh = useRefresh();
   const toast = useToast();
   const navigate = useNavigate();
-  const [modal, setModal] = useState<"pause" | "leave" | "block" | null>(null);
+  const [sheet, setSheet] = useState<"pause" | "leave" | "block" | null>(null);
   const [pauseFor, setPauseFor] = useState("30");
   const [keepPrivate, setKeepPrivate] = useState(true);
   const [goodbye, setGoodbye] = useState("");
+  const close = () => setSheet(null);
 
   const call = useMutation({
     mutationFn: ({ path, body, method = "post" }: { path: string; body?: object; method?: "post" | "patch" }) =>
@@ -41,125 +36,119 @@ export function ConnectionPanel({ person }: { person: PersonDetail }) {
   });
   const base = `/api/connections/${conn.id}`;
 
-  if (!conn.active) return null; // an ended connection looks like an endless pause: nothing to manage
+  if (!conn.active) return null; // you left: nothing here is yours to manage any more
 
   function confirmPause() {
-    const body = pauseFor === "open" ? {} : { until: isoDateInDays(Number(pauseFor)) };
-    call.mutate({ path: `${base}/pause`, body }, { onSuccess: () => { setModal(null); toast("Reminders are resting"); } });
+    const days = PAUSES.find((p) => p.value === pauseFor)?.days;
+    // The server rests reminders *through* this date, so they're back the morning after it.
+    const body = days ? { until: isoDate(inDays(days - 1)) } : {};
+    call.mutate({ path: `${base}/pause`, body }, { onSuccess: () => { close(); toast("Reminders are resting"); } });
   }
 
   function confirmLeave() {
     call.mutate(
       { path: `${base}/leave`, body: { keep_private: keepPrivate, goodbye_note: goodbye.trim() || null } },
-      {
-        onSuccess: () => {
-          setModal(null);
-          if (!keepPrivate) navigate("/people", { replace: true });
-        },
-      },
+      { onSuccess: () => { close(); if (!keepPrivate) navigate("/people", { replace: true }); } },
     );
   }
 
   function confirmBlock() {
-    call.mutate({ path: `${base}/block` }, { onSuccess: () => { setModal(null); toast(`${name} is blocked. They won't be told.`); } });
+    call.mutate({ path: `${base}/block` }, { onSuccess: () => { close(); toast(`${name} is blocked. They won't be told.`); } });
   }
 
   return (
-    <Card>
-      <h2 className="text-lg font-semibold">Staying close together</h2>
-      <p className="mt-1 text-sm text-muted">You both agreed to this. Here's what you share with {name}.</p>
+    <Card padding="p-5" className="mt-2.5">
+      <div className="flex flex-col gap-3.5">
+        <h2 className="text-lg leading-[1.3] font-bold tracking-[-0.01em]">Staying close together</h2>
+        <p className="text-note text-muted">You both agreed to this. Here's what you share with {name}.</p>
 
-      <Field label="Your rhythm" hint={`You both use the slower of your two rhythms: ${rhythmLabel(conn.shared_cadence_days).toLowerCase()}.`}>
-        {(id) => (
-          <Select
-            id={id}
-            value={conn.my_preferred_cadence_days}
-            onChange={(e) => call.mutate({ path: base, method: "patch", body: { preferred_cadence_days: Number(e.target.value) } })}
-          >
-            {rhythmOptions(conn.my_preferred_cadence_days).map((r) => <option key={r.days} value={r.days}>{r.label}</option>)}
-          </Select>
-        )}
-      </Field>
+        <Field label="Your rhythm" hint={`You both use the slower of your two rhythms: ${rhythmLabel(conn.shared_cadence_days).toLowerCase()}.`}>
+          {(id) => (
+            <Select id={id} value={conn.my_preferred_cadence_days} onChange={(e) => call.mutate({ path: base, method: "patch", body: { preferred_cadence_days: Number(e.target.value) } })}>
+              {rhythmOptions(conn.my_preferred_cadence_days).map((r) => <option key={r.days} value={r.days}>{r.label}</option>)}
+            </Select>
+          )}
+        </Field>
 
-      <div className="mt-4 divide-y divide-line">
-        <Toggle
-          label={`Show ${name} my status`}
-          description="“Open” or “Slow to reply”, plus your one-line update. Never when you were last online."
-          checked={conn.share_status}
-          onChange={(value) => call.mutate({ path: base, method: "patch", body: { share_status: value } })}
-        />
-        <Toggle
-          label={`Let ${name} send me “Thinking of you” 💛`}
-          description="At most once per rhythm, delivered quietly. Also lets them keep a faster rhythm than yours."
-          checked={conn.allow_nudges}
-          onChange={(value) => call.mutate({ path: base, method: "patch", body: { allow_nudges: value } })}
-        />
-      </div>
-
-      {conn.nudges_welcome && (
-        <div className="mt-4 rounded-2xl bg-heart-soft p-4">
-          <Button
-            variant="quiet"
-            disabled={!conn.can_send_nudge}
-            onClick={() => call.mutate({ path: `${base}/thinking-of-you` }, { onSuccess: () => toast(`Sent. ${name} will see it quietly 💛`) })}
-          >
-            <Heart className="size-4 text-heart" aria-hidden /> {conn.can_send_nudge ? "Send “Thinking of you”" : "Sent recently 💛"}
-          </Button>
-          <p className="mt-2 text-sm text-muted">No reply needed. It never arrives as a notification.</p>
+        <div className="divide-y divide-rule">
+          <Toggle
+            label={`Show ${name} my status`}
+            description="“Open” or “Slow to reply”, plus your one-line update. Never when you were last online."
+            checked={conn.share_status}
+            onChange={(value) => call.mutate({ path: base, method: "patch", body: { share_status: value } })}
+          />
+          <Toggle
+            label={`Let ${name} send me “Thinking of you”`}
+            description="At most once per rhythm, delivered quietly. It also lets them keep a faster rhythm than yours."
+            checked={conn.allow_nudges}
+            onChange={(value) => call.mutate({ path: base, method: "patch", body: { allow_nudges: value } })}
+          />
         </div>
-      )}
 
-      <div className="mt-5 flex flex-wrap gap-1 border-t border-line pt-4">
-        {conn.paused_by_me ? (
-          <Button variant="secondary" size="sm" onClick={() => call.mutate({ path: `${base}/resume` })}>Resume reminders</Button>
-        ) : (
-          <Button variant="ghost" size="sm" onClick={() => setModal("pause")}>Rest reminders…</Button>
+        {conn.nudges_welcome && (
+          <Card tone="rose" radius="rounded-[1.25rem]" padding="p-3.5">
+            <div className="flex flex-col items-start gap-2">
+              <Button
+                variant="rose"
+                disabled={!conn.can_send_nudge || call.isPending}
+                onClick={() => call.mutate({ path: `${base}/thinking-of-you` }, { onSuccess: () => toast(`Sent. ${name} will see it quietly.`) })}
+              >
+                <Icon name="heart" /> {conn.can_send_nudge ? "Send “Thinking of you”" : "Sent recently"}
+              </Button>
+              <p className="text-fine text-muted">No reply needed. It never arrives as a notification.</p>
+            </div>
+          </Card>
         )}
-        <Button variant="ghost" size="sm" onClick={() => setModal("leave")}>Stop staying close…</Button>
-        <Button variant="ghost" size="sm" onClick={() => setModal("block")}>Block…</Button>
+
+        <Rule />
+        <div className="-ml-2 flex flex-wrap gap-0.5">
+          {conn.paused_by_me ? (
+            <Button variant="text" size="sm" disabled={call.isPending} onClick={() => call.mutate({ path: `${base}/resume` })}>Resume reminders</Button>
+          ) : (
+            <Button variant="text" size="sm" onClick={() => setSheet("pause")}><Icon name="pause" size={16} /> Rest reminders…</Button>
+          )}
+          <Button variant="text" size="sm" onClick={() => setSheet("leave")}>Stop staying close…</Button>
+          <Button variant="text" size="sm" onClick={() => setSheet("block")}>Block…</Button>
+        </div>
       </div>
 
-      <Modal open={modal === "pause"} onClose={() => setModal(null)} title="Rest reminders">
-        <p className="text-muted">
-          Reminders stop for both of you. {name} will only see “Reminders resting”, never who paused or why.
-        </p>
-        <div className="mt-4 grid gap-2">
+      <Sheet open={sheet === "pause"} onClose={close} title="Rest reminders">
+        <p className="text-body text-muted">Reminders stop for both of you. {name} will only see “Reminders resting”, never who paused or why.</p>
+        <div role="radiogroup" aria-label="How long" className="flex flex-col gap-2">
           {PAUSES.map((p) => (
-            <label key={p.value} className={`flex cursor-pointer items-center gap-3 rounded-2xl border p-3 ${pauseFor === p.value ? "border-sage bg-sage-soft" : "border-line"}`}>
-              <input type="radio" name="pause" checked={pauseFor === p.value} onChange={() => setPauseFor(p.value)} className="accent-[var(--color-sage)]" />
-              {p.label}
-            </label>
+            <OptionCard
+              key={p.value}
+              name="pause"
+              value={p.value}
+              checked={pauseFor === p.value}
+              onChange={() => setPauseFor(p.value)}
+              title={p.label}
+              detail={p.days ? `Back on ${formatLongDay(isoDate(inDays(p.days)))}` : "No end date"}
+            />
           ))}
         </div>
-        <div className="mt-5 flex gap-2">
-          <Button onClick={confirmPause} busy={call.isPending}>Rest reminders</Button>
-          <Button variant="ghost" onClick={() => setModal(null)}>Cancel</Button>
-        </div>
-      </Modal>
+        <SheetActions confirm="Rest reminders" icon="pause" onConfirm={confirmPause} onCancel={close} busy={call.isPending} />
+      </Sheet>
 
-      <Modal open={modal === "leave"} onClose={() => setModal(null)} title="Stop staying close?">
-        <p className="text-muted">{name} won't be told. To them it will look like reminders are resting.</p>
-        <Toggle label={`Keep ${name} as a private reminder`} description="Your notes stay; nothing is shared any more." checked={keepPrivate} onChange={setKeepPrivate} />
+      <Sheet open={sheet === "leave"} onClose={close} title="Stop staying close?">
+        <p className="text-body text-muted">{name} won't be told. To them it will look like reminders are resting.</p>
+        <Card radius="rounded-[1.25rem]" padding="px-4 py-0.5">
+          <Toggle label={`Keep ${name} as a private reminder`} description="Your notes stay; nothing is shared any more." checked={keepPrivate} onChange={setKeepPrivate} />
+        </Card>
         <Field label="Goodbye note (optional)" hint="Only sent if you write something.">
-          {(id) => <Textarea id={id} maxLength={280} value={goodbye} onChange={(e) => setGoodbye(e.target.value)} placeholder="Taking a step back for a while. Thinking of you." />}
+          {(id) => <Textarea id={id} rows={3} maxLength={280} value={goodbye} onChange={(e) => setGoodbye(e.target.value)} placeholder="Taking a step back for a while. Thinking of you." />}
         </Field>
-        <div className="mt-5 flex gap-2">
-          <Button onClick={confirmLeave} busy={call.isPending}>Stop staying close</Button>
-          <Button variant="ghost" onClick={() => setModal(null)}>Cancel</Button>
-        </div>
-      </Modal>
+        {call.error && <Notice tone="amber">{errorMessage(call.error)}</Notice>}
+        <SheetActions confirm="Stop staying close" onConfirm={confirmLeave} onCancel={close} busy={call.isPending} />
+      </Sheet>
 
-      <Modal open={modal === "block"} onClose={() => setModal(null)} title={`Block ${name}?`}>
-        <p className="text-muted">
-          {name} won't be told. They won't be able to invite you again or see your status, and their “Thinking of you”
-          signals stop. You can unblock later in Settings.
+      <Sheet open={sheet === "block"} onClose={close} title={`Block ${name}?`}>
+        <p className="text-body text-muted">
+          {name} won't be told. They won't be able to invite you again or see your status, and their “Thinking of you” signals
+          stop. You can unblock later in Settings.
         </p>
-        <div className="mt-5 flex gap-2">
-          <Button onClick={confirmBlock} busy={call.isPending}>Block</Button>
-          <Button variant="ghost" onClick={() => setModal(null)}>Cancel</Button>
-        </div>
-      </Modal>
-      {call.error && <div className="mt-3"><Notice tone="warm">{errorMessage(call.error)}</Notice></div>}
+        <SheetActions confirm="Block" onConfirm={confirmBlock} onCancel={close} busy={call.isPending} />
+      </Sheet>
     </Card>
   );
 }

@@ -1,44 +1,35 @@
 import { useMutation } from "@tanstack/react-query";
-import { Check, Mail, MessageCircle, Mic, Phone, Plus, Video } from "lucide-react";
 import { Link } from "react-router";
 import { api, errorMessage } from "../lib/api";
 import { firstName } from "../lib/format";
 import { useRefresh } from "../lib/queries";
 import { reachOut } from "../lib/reach";
 import type { Medium, Person } from "../lib/types";
+import { Icon, type IconName } from "./icons";
 import { useToast } from "./toast";
-import { Avatar, Button, Card, Chip } from "./ui";
+import { Avatar, Button, ButtonLink, Card, Chip, IconButton } from "./ui";
 
-const ICONS: Partial<Record<Medium, typeof Mic>> = { voice_note: Mic, call: Phone, video: Video, text: MessageCircle };
+const ICONS: Record<Medium, IconName> = { voice_note: "mic", call: "phone", video: "video", text: "chat", in_person: "people", other: "check" };
 
-export function ReachButtons({ person, compact = false }: { person: Person; compact?: boolean }) {
-  const actions = person.reach?.actions ?? [];
-  if (actions.length === 0) {
+/** One obvious way to say hello, and the others as small round buttons beside it. */
+export function ReachButtons({ person }: { person: Person }) {
+  const [first, ...others] = person.reach?.actions ?? [];
+  if (!first) {
     return (
-      <Link
-        to={`/people/${person.id}?edit=1`}
-        className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-sage"
-      >
-        <Plus className="size-4" aria-hidden /> Add how you reach {firstName(person.display_name)}
-      </Link>
+      <ButtonLink to={`/people/${person.id}?edit=1`} variant="tonal" size="sm" className="self-start">
+        <Icon name="plus" size={16} /> Add how you reach {firstName(person.display_name)}
+      </ButtonLink>
     );
   }
+  const icon = (medium: Medium): IconName => (person.reach?.kind === "email" ? "mail" : ICONS[medium]);
   return (
-    <div className="mt-4 flex flex-wrap gap-2">
-      {actions.map((action, index) => {
-        const Icon = person.reach?.kind === "email" ? Mail : ICONS[action.medium] ?? MessageCircle;
-        return (
-          <Button
-            key={action.label}
-            variant={index === 0 ? "primary" : "quiet"}
-            size={compact ? "sm" : "md"}
-            onClick={() => reachOut(person, action)}
-          >
-            <Icon className="size-4" aria-hidden />
-            {action.label}
-          </Button>
-        );
-      })}
+    <div className="flex flex-wrap gap-2">
+      <Button className="min-w-32 flex-1" onClick={() => reachOut(person, first)}>
+        <Icon name={icon(first.medium)} /> {first.label}
+      </Button>
+      {others.map((action) => (
+        <IconButton key={action.label} icon={icon(action.medium)} label={action.label} onClick={() => reachOut(person, action)} />
+      ))}
     </div>
   );
 }
@@ -46,13 +37,14 @@ export function ReachButtons({ person, compact = false }: { person: Person; comp
 export function CatchUpButtons({ person }: { person: Person }) {
   const refresh = useRefresh();
   const toast = useToast();
+  const onError = (e: unknown) => toast(errorMessage(e));
   const caughtUp = useMutation({
     mutationFn: () => api.post(`/api/people/${person.id}/catch-ups`, {}),
     onSuccess: () => {
-      toast(`Lovely. Logged your catch-up with ${firstName(person.display_name)} 🌱`);
+      toast(`Lovely. Logged your catch-up with ${firstName(person.display_name)}.`);
       void refresh();
     },
-    onError: (e) => toast(errorMessage(e)),
+    onError,
   });
   const notThisWeek = useMutation({
     mutationFn: () => api.post(`/api/people/${person.id}/not-this-week`),
@@ -60,29 +52,28 @@ export function CatchUpButtons({ person }: { person: Person }) {
       toast("No problem. We'll check back next week.");
       void refresh();
     },
-    onError: (e) => toast(errorMessage(e)),
+    onError,
   });
   return (
-    <div className="mt-3 flex flex-wrap gap-1">
-      <Button variant="secondary" size="sm" onClick={() => caughtUp.mutate()} busy={caughtUp.isPending}>
-        <Check className="size-4" aria-hidden /> We caught up
+    <div className="flex flex-wrap gap-1.5">
+      <Button variant="tonal" size="sm" onClick={() => caughtUp.mutate()} busy={caughtUp.isPending}>
+        {!caughtUp.isPending && <Icon name="check" size={16} />} We caught up
       </Button>
       {person.state === "due" && (
-        <Button variant="ghost" size="sm" onClick={() => notThisWeek.mutate()} busy={notThisWeek.isPending}>
-          Not this week
-        </Button>
+        <Button variant="text" size="sm" onClick={() => notThisWeek.mutate()} busy={notThisWeek.isPending}>Not this week</Button>
       )}
     </div>
   );
 }
 
-export function FriendStatusLine({ person }: { person: Person }) {
+/** What a friend chose to share: never more than this. */
+export function FriendStatus({ person, stacked = false }: { person: Person; stacked?: boolean }) {
   if (!person.friend_status) return null;
   const { availability, life_update } = person.friend_status;
   return (
-    <div className="mt-2 space-y-1">
-      {availability === "slow" ? <Chip tone="warm">⏳ Slow to reply right now</Chip> : <Chip tone="sage">Open to hearing from you</Chip>}
-      {life_update && <p className="text-sm text-muted italic">“{life_update}”</p>}
+    <div className={stacked ? "flex flex-col items-start gap-2.5" : "flex flex-wrap items-center gap-2"}>
+      {availability === "slow" ? <Chip tone="amber" icon="hourglass">Slow to reply right now</Chip> : <Chip tone="sage">Open to hearing from you</Chip>}
+      {life_update && <p className={stacked ? "text-body text-muted italic" : "min-w-0 text-small break-words text-muted italic"}>“{life_update}”</p>}
     </div>
   );
 }
@@ -90,18 +81,18 @@ export function FriendStatusLine({ person }: { person: Person }) {
 export function DuePersonCard({ person }: { person: Person }) {
   return (
     <Card>
-      <div className="flex items-start gap-3">
-        <Avatar name={person.display_name} />
-        <div className="min-w-0 flex-1">
-          <Link to={`/people/${person.id}`} className="text-lg font-semibold hover:underline">
-            {person.display_name}
-          </Link>
-          <p className="text-[0.95rem] text-muted">{firstName(person.display_name)} might enjoy hearing from you this week.</p>
-          <FriendStatusLine person={person} />
+      <div className="flex flex-col gap-3">
+        <div className="flex items-start gap-3">
+          <Avatar name={person.display_name} size="md" />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <Link to={`/people/${person.id}`} className="text-lg leading-[1.35] font-bold break-words hover:text-sage-deep">{person.display_name}</Link>
+            <p className="text-body text-muted">{firstName(person.display_name)} might enjoy hearing from you this week.</p>
+          </div>
         </div>
+        <FriendStatus person={person} />
+        <ReachButtons person={person} />
+        <CatchUpButtons person={person} />
       </div>
-      <ReachButtons person={person} />
-      <CatchUpButtons person={person} />
     </Card>
   );
 }

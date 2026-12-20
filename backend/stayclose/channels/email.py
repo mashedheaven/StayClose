@@ -60,14 +60,14 @@ def build_message(*, to: str, subject: str, text: str, html_body: str | None = N
 def _wrap_html(inner: str) -> str:
     return (
         '<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:480px;'
-        'margin:0 auto;padding:24px;color:#2b2622;background:#fbf8f3;border-radius:16px">'
+        'margin:0 auto;padding:24px;color:#23201d;background:#f3f0ea;border-radius:16px">'
         f"{inner}</div>"
     )
 
 
 def _button(url: str, label: str) -> str:
     return (
-        f'<a href="{html.escape(url)}" style="display:inline-block;background:#4f7a63;color:#fff;'
+        f'<a href="{html.escape(url)}" style="display:inline-block;background:#2f5443;color:#fff;'
         f'text-decoration:none;padding:10px 18px;border-radius:999px;font-weight:600">'
         f"{html.escape(label)}</a>"
     )
@@ -94,7 +94,7 @@ def magic_link_email(link: str, minutes: int, purpose: str = "login") -> tuple[s
     body = _wrap_html(
         f"<p style=\"font-size:18px\">{html.escape(lead)}</p>"
         f"<p>{_button(link, action)}</p>"
-        f"<p style=\"color:#6b625a;font-size:13px\">The link works once and expires in {minutes} "
+        f"<p style=\"color:#5a524b;font-size:13px\">The link works once and expires in {minutes} "
         f"minutes. {html.escape(ignore)}</p>"
     )
     return subject, text, body
@@ -124,14 +124,14 @@ def render_digest(digest: Digest) -> tuple[str, str, str]:
         parts.append(f"<p>{html.escape(digest.caught_up_line)}</p>")
     if digest.reassurance:
         lines.extend(["", digest.reassurance])
-        parts.append(f"<p style=\"color:#6b625a\">{html.escape(digest.reassurance)}</p>")
+        parts.append(f"<p style=\"color:#5a524b\">{html.escape(digest.reassurance)}</p>")
     lines.extend(["", f"Open StayClose: {digest.open_url}"])
     parts.append(f"<p>{_button(digest.open_url, 'Open StayClose')}</p>")
     settings_url = digest.open_url.rsplit("/", 1)[0] + "/settings"
     lines.append(f"Change how often StayClose writes, or turn email reminders off: {settings_url}")
-    parts.append("<p style=\"color:#8a8178;font-size:12px\">Change how often StayClose writes, or "
+    parts.append("<p style=\"color:#6f665d;font-size:12px\">Change how often StayClose writes, or "
                  f"turn email reminders off, in <a href=\"{html.escape(settings_url)}\" "
-                 "style=\"color:#8a8178\">Settings</a>.</p>")
+                 "style=\"color:#6f665d\">Settings</a>.</p>")
     return digest.title, "\n".join(lines), _wrap_html("".join(parts))
 
 

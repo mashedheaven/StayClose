@@ -352,7 +352,7 @@ def build_digest(db: Session, user: AppUser, contacts: list[TrackedContact],
 
     names = [p.name for p in people]
     digest = Digest(
-        greeting=greeting(user.display_name),
+        greeting=f"{greeting(user.display_name)} 🌱",
         title=digest_title(names),
         people=people,
         open_url=f"{settings.app_base_url}/today",
@@ -360,7 +360,7 @@ def build_digest(db: Session, user: AppUser, contacts: list[TrackedContact],
         confirmations=confirmations,
         nudges_from=[label for _, label in nudges],
         slower=slower,
-        caught_up_line=caught_up_line(caught_up),
+        caught_up_line=f"{line} 🌱" if (line := caught_up_line(caught_up)) else None,
         reassurance=REASSURANCE,
     )
     return digest, [nudge.id for nudge, _ in nudges]

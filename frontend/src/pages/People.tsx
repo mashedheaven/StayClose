@@ -1,87 +1,94 @@
-import { Plus, Users } from "lucide-react";
-import { Link, useNavigate } from "react-router";
-import { Avatar, Button, Chip, EmptyState, PageTitle, SectionTitle, Spinner } from "../components/ui";
+import { Link } from "react-router";
+import { EmptyCircle, YourCircle } from "../components/Circle";
+import { Icon, Rings } from "../components/icons";
+import { Screen } from "../components/Layout";
+import { Avatar, ButtonLink, Card, Chip, type ChipTone, ListCard, SectionTitle, Spinner } from "../components/ui";
 import { errorMessage } from "../lib/api";
+import { RINGS } from "../lib/circle";
 import { timingLabel } from "../lib/format";
 import { usePeople } from "../lib/queries";
-import type { Person } from "../lib/types";
+import type { Layer, Person } from "../lib/types";
 
-function TimingChip({ person }: { person: Person }) {
-  const label = timingLabel(person);
-  if (person.state === "due") return <Chip tone="warm">{label}</Chip>;
-  if (person.state === "soon") return <Chip tone="sage">{label}</Chip>;
-  return <Chip>{label}</Chip>;
-}
+const TONES: Partial<Record<Person["state"], ChipTone>> = { due: "amber", soon: "sage" };
+const SHORT_NAMES: Record<Layer, string> = { 5: "Inner", 15: "Close", 50: "Wider", 150: "In touch" };
 
-function SharedMark() {
+function PersonRow({ person }: { person: Person }) {
+  const note = person.pending_catch_up_id ? "Did you catch up?" : person.invite.state === "sent" ? "Invite sent" : null;
   return (
-    <svg viewBox="0 0 32 32" className="inline size-4 text-sage" aria-label="Staying close together" role="img">
-      <circle cx="12" cy="16" r="8" fill="none" stroke="currentColor" strokeWidth="3" />
-      <circle cx="20" cy="16" r="8" fill="none" stroke="currentColor" strokeWidth="3" />
-    </svg>
+    <li>
+      <Link to={`/people/${person.id}`} className="flex min-h-19 items-center gap-3 py-2">
+        <Avatar name={person.display_name} />
+        <span className="flex min-w-0 flex-1 flex-col gap-px">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-lead font-semibold">{person.display_name}</span>
+            {person.shared && <Rings size={16} stroke={3} label="Staying close together" className="text-sage" />}
+          </span>
+          {note && <span className="text-chip text-faint">{note}</span>}
+        </span>
+        <Chip tone={TONES[person.state]}>{timingLabel(person)}</Chip>
+      </Link>
+    </li>
   );
 }
 
 export default function People() {
   const people = usePeople();
-  const navigate = useNavigate();
-  if (people.isPending) return <Spinner />;
-  if (people.error) return <p className="py-16 text-center text-muted">{errorMessage(people.error)}</p>;
+  if (people.isPending) return <Screen glow="dawn" nav><Spinner /></Screen>;
+  if (people.error) return <Screen glow="dawn" nav><p className="py-16 text-center text-muted">{errorMessage(people.error)}</p></Screen>;
   const { people: list, layers, limit } = people.data;
   const full = limit > 0 && list.length >= limit;
+  const inLayer = (layer: Layer) => list.filter((p) => p.layer === layer);
 
   return (
-    <div>
-      <PageTitle
-        subtitle={limit > 0 ? `${list.length} of ${limit} in your circle` : `${list.length} in your circle`}
-        action={
-          <Button size="sm" onClick={() => navigate("/people/new")} disabled={full} className="mt-2">
-            <Plus className="size-4" aria-hidden /> Add
-          </Button>
-        }
-      >
-        People
-      </PageTitle>
+    <Screen glow="dawn" nav>
+      <header className="flex items-end justify-between gap-2.5">
+        <div className="flex flex-col gap-1">
+          <h1 className="headline text-[2.625rem]">People</h1>
+          <p className="text-body text-muted">{limit > 0 ? `${list.length} of ${limit} in your circle` : `${list.length} in your circle`}</p>
+        </div>
+        {!full && <ButtonLink to="/people/new" size="sm"><Icon name="plus" size={16} /> Add</ButtonLink>}
+      </header>
 
       {list.length === 0 ? (
-        <EmptyState icon={<Users className="size-6" />} title="Your circle is empty" action={<Button onClick={() => navigate("/people/new")}>Add someone</Button>}>
-          Start with the few people you'd hate to drift from.
-        </EmptyState>
+        <Card radius="rounded-hero" padding="px-4 pt-4" className="overflow-hidden">
+          <div className="flex flex-col items-center gap-1.5 pb-2 text-center">
+            <h2 className="text-[1.1875rem] leading-[1.3] font-bold tracking-[-0.01em]">Your circle is empty</h2>
+            <p className="text-body text-muted">Start with the few people you'd hate to drift from.</p>
+          </div>
+          <EmptyCircle />
+        </Card>
       ) : (
-        layers.map((layer) => {
-          const members = list.filter((p) => p.layer === layer.size);
-          if (members.length === 0) return null;
-          return (
-            <section key={layer.size}>
-              <SectionTitle>{layer.label}</SectionTitle>
-              <ul className="divide-y divide-line rounded-3xl border border-line bg-surface px-4">
-                {members.map((p) => (
-                  <li key={p.id}>
-                    <Link to={`/people/${p.id}`} className="flex items-center gap-3 py-3.5">
-                      <Avatar name={p.display_name} size="sm" />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-1.5 font-medium">
-                          <span className="truncate">{p.display_name}</span>
-                          {p.shared && <SharedMark />}
-                        </span>
-                        {p.invite.state === "sent" && <span className="text-xs text-faint">Invite sent</span>}
-                        {p.pending_catch_up_id && <span className="text-xs text-faint">Did you catch up?</span>}
-                      </span>
-                      <TimingChip person={p} />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          );
-        })
+        <>
+          <Card radius="rounded-hero" padding="px-4 pt-3.5 pb-3.5" className="overflow-hidden">
+            <YourCircle people={list} />
+            <ul aria-label="How many people are on each ring" className="mt-2.5 flex flex-wrap justify-center gap-x-3.5 gap-y-1">
+              {RINGS.filter((ring) => inLayer(ring.layer).length > 0).map((ring) => (
+                <li key={ring.layer} className="flex items-center gap-1.5 text-chip">
+                  <span aria-hidden className="size-3.25 rounded-full border-[1.5px]" style={{ borderColor: `rgb(var(--ring) / ${ring.opacity})` }} />
+                  <span className="text-muted">{SHORT_NAMES[ring.layer]}</span>
+                  <span className="font-bold">{inLayer(ring.layer).length}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+
+          {layers.map((layer) => {
+            const members = inLayer(layer.size);
+            return members.length === 0 ? null : (
+              <section key={layer.size} className="flex flex-col gap-4">
+                <SectionTitle>{layer.label}</SectionTitle>
+                <ListCard>{members.map((p) => <PersonRow key={p.id} person={p} />)}</ListCard>
+              </section>
+            );
+          })}
+        </>
       )}
 
       {full && (
-        <p className="mt-6 text-sm text-muted">
+        <p className="mt-2 text-small text-muted">
           Your circle is full. Fifteen is about the number of people research suggests we can keep close (Dunbar, 2025).
         </p>
       )}
-    </div>
+    </Screen>
   );
 }

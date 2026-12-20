@@ -1,8 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Inbox } from "lucide-react";
-import { Link } from "react-router";
-import { PlainLayout } from "../components/Layout";
-import { Card, EmptyState, Spinner } from "../components/ui";
+import { Screen } from "../components/Layout";
+import { BackLink, Card, EmptyState, Spinner } from "../components/ui";
 import { api } from "../lib/api";
 
 interface OutboxMessage {
@@ -24,35 +22,35 @@ export default function DevInbox() {
     retry: false,
   });
   return (
-    <PlainLayout>
-      <h1 className="font-serif text-3xl font-semibold">Development inbox</h1>
-      <p className="mt-1 text-muted">Messages the server would have sent. Refreshes every few seconds.</p>
+    <Screen glow="hearth">
+      <BackLink to="/login">Sign in</BackLink>
+      <header className="flex flex-col gap-1.5">
+        <h1 className="headline text-[2.5rem]">Development inbox</h1>
+        <p className="text-body text-muted">Messages this server would have sent. Refreshes every few seconds.</p>
+      </header>
       {inbox.isPending ? (
         <Spinner />
       ) : inbox.error ? (
-        <p className="mt-6 text-muted">The inbox is only available when the server runs in development mode.</p>
+        <p className="text-body text-muted">The inbox is only available when the server runs in development mode.</p>
       ) : inbox.data.messages.length === 0 ? (
-        <EmptyState icon={<Inbox className="size-6" />} title="Nothing yet">Request a sign-in link and it will appear here.</EmptyState>
+        <EmptyState icon="mail" title="Nothing yet">Request a sign-in link and it will appear here.</EmptyState>
       ) : (
-        <div className="mt-6 space-y-3">
+        <ul className="flex flex-col gap-2.5">
           {inbox.data.messages.map((m) => (
-            <Card key={m.id}>
-              <p className="text-xs font-semibold uppercase tracking-wide text-faint">
-                {m.channel} · to {m.to} · {new Date(m.at).toLocaleTimeString()}
-              </p>
-              {m.subject && <p className="mt-1 font-semibold">{m.subject}</p>}
-              {m.link ? (
-                <a href={m.link} className="mt-3 inline-block rounded-full bg-sage px-4 py-2 font-semibold text-sage-ink">
-                  Open sign-in link
-                </a>
-              ) : (
-                <pre className="mt-2 whitespace-pre-wrap font-sans text-sm text-muted">{m.body}</pre>
-              )}
-            </Card>
+            <li key={m.id}>
+              <Card>
+                <p className="text-chip text-faint">{m.channel} to {m.to}, {new Date(m.at).toLocaleTimeString("en-SG", { hour12: false })}</p>
+                {m.subject && <p className="mt-1 text-row font-bold">{m.subject}</p>}
+                {m.link ? (
+                  <a href={m.link} className="mt-2.5 inline-flex min-h-9.5 items-center rounded-full bg-primary px-3.5 text-note font-semibold text-white shadow-lift">Open sign-in link</a>
+                ) : (
+                  <pre className="mt-2 font-sans text-small break-words whitespace-pre-wrap text-muted">{m.body}</pre>
+                )}
+              </Card>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
-      <Link to="/login" className="mt-8 inline-block text-sage underline">Back to sign in</Link>
-    </PlainLayout>
+    </Screen>
   );
 }

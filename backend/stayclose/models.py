@@ -332,6 +332,7 @@ class Invite(Base):
     proposed_cadence_days: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = _created_at()
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Opened and declined are kept for the funnel only. Nothing the inviter sees may depend on them.
     opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     accepted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"))
