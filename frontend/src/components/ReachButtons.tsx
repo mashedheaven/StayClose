@@ -42,7 +42,7 @@ export function CatchUpButtons({ person }: { person: Person }) {
     mutationFn: () => api.post(`/api/people/${person.id}/catch-ups`, {}),
     onSuccess: () => {
       toast(`Lovely. Logged your catch-up with ${firstName(person.display_name)}.`);
-      void refresh();
+      return refresh(); // busy until the page shows it, so a second tap can't log it twice
     },
     onError,
   });
@@ -50,7 +50,7 @@ export function CatchUpButtons({ person }: { person: Person }) {
     mutationFn: () => api.post(`/api/people/${person.id}/not-this-week`),
     onSuccess: () => {
       toast("No problem. We'll check back next week.");
-      void refresh();
+      return refresh();
     },
     onError,
   });

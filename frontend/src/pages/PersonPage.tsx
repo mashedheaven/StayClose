@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ConnectionPanel } from "../components/ConnectionPanel";
@@ -9,22 +9,23 @@ import { PersonForm, type PersonValues } from "../components/PersonForm";
 import { CatchUpButtons, FriendStatus, ReachButtons } from "../components/ReachButtons";
 import { SaveAccountCard } from "../components/SaveAccount";
 import { useToast } from "../components/toast";
-import { Avatar, BackLink, Banner, Button, Card, Field, Input, ListCard, Notice, PillChoice, SectionTitle, Sheet, SheetActions, Spinner, TextAction } from "../components/ui";
+import { Avatar, BackLink, Banner, Button, Card, Field, Input, ListCard, LoadError, Notice, PillChoice, SectionTitle, Sheet, SheetActions, Spinner, TextAction } from "../components/ui";
 import { api, ApiError, errorMessage } from "../lib/api";
-import { firstName, formatLongDay, formatWeekday, isoDate, MEDIUM_LABELS, sentence } from "../lib/format";
-import { useConfig, useMe, usePerson, useRefresh } from "../lib/queries";
+import { firstName, formatLongDay, formatWeekday, MEDIUM_LABELS, sentence, todayIn } from "../lib/format";
+import { keys, useConfig, useMe, usePerson, useRefresh } from "../lib/queries";
 import type { Medium, PersonDetail } from "../lib/types";
 import { PersonFormHeader } from "./NewPerson";
 
 const HOW = (["voice_note", "call", "video", "text", "in_person"] as const).map((value) => ({ value: value as Medium, label: MEDIUM_LABELS[value] }));
 
 function EditPerson({ person, onDone }: { person: PersonDetail; onDone: () => void }) {
+  const client = useQueryClient();
   const config = useConfig();
   const refresh = useRefresh();
   const toast = useToast();
   const save = useMutation({
     mutationFn: (values: PersonValues) =>
-      api.patch(`/api/people/${person.id}`, {
+      api.patch<PersonDetail>(`/api/people/${person.id}`, {
         display_name: values.display_name,
         layer: values.layer,
         cadence_days: values.cadence_days,
@@ -32,7 +33,8 @@ function EditPerson({ person, onDone }: { person: PersonDetail; onDone: () => vo
         reach_handle: values.reach_kind ? values.reach_handle : null,
         notes: values.notes || null,
       }),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      client.setQueryData(keys.person(person.id), saved);
       void refresh();
       onDone();
       toast("Saved");
@@ -58,6 +60,8 @@ function EditPerson({ person, onDone }: { person: PersonDetail; onDone: () => vo
           error={save.error ? errorMessage(save.error) : null}
           onSubmit={(values) => save.mutate(values)}
         />
+      ) : config.error ? (
+        <LoadError error={config.error} onRetry={() => void config.refetch()} />
       ) : (
         <Spinner />
       )}
@@ -68,7 +72,8 @@ function EditPerson({ person, onDone }: { person: PersonDetail; onDone: () => vo
 function LogSheet({ person, open, onClose }: { person: PersonDetail; open: boolean; onClose: () => void }) {
   const refresh = useRefresh();
   const toast = useToast();
-  const [date, setDate] = useState(() => isoDate(new Date()));
+  const today = todayIn(useMe().data?.timezone);
+  const [date, setDate] = useState(today);
   const [medium, setMedium] = useState<Medium>("voice_note");
   const log = useMutation({
     mutationFn: () => api.post(`/api/people/${person.id}/catch-ups`, { occurred_on: date, medium }),
@@ -81,7 +86,7 @@ function LogSheet({ person, open, onClose }: { person: PersonDetail; open: boole
   return (
     <Sheet open={open} onClose={onClose} title="Log a catch-up" closable>
       <Field label="When">
-        {(id) => <Input id={id} type="date" required max={isoDate(new Date())} value={date} onChange={(e) => setDate(e.target.value)} />}
+        {(id) => <Input id={id} type="date" required max={today} value={date} onChange={(e) => setDate(e.target.value)} />}
       </Field>
       <PillChoice label="How" options={HOW} value={medium} onChange={setMedium} />
       {log.error && <Notice tone="amber">{errorMessage(log.error)}</Notice>}
@@ -103,7 +108,7 @@ export default function PersonPage() {
 
   const act = useMutation({
     mutationFn: ({ path, body }: { path: string; body?: object }) => api.post(path, body ?? {}),
-    onSuccess: () => void refresh(),
+    onSuccess: () => refresh(),
     onError: (e) => toast(errorMessage(e)),
   });
   const remove = useMutation({
@@ -115,12 +120,12 @@ export default function PersonPage() {
   });
 
   if (person.isPending) return <Screen glow="meadow" nav><Spinner /></Screen>;
-  if (person.error) {
-    const missing = person.error instanceof ApiError && person.error.status === 404;
+  const missing = person.error instanceof ApiError && person.error.status === 404;
+  if (missing || !person.data) {
     return (
       <Screen glow="meadow" nav>
         <BackLink to="/people">People</BackLink>
-        <p className="py-16 text-center text-muted">{missing ? "This person isn't in your circle." : errorMessage(person.error)}</p>
+        {missing ? <p className="py-16 text-center text-muted">This person isn't in your circle.</p> : <LoadError error={person.error} onRetry={() => void person.refetch()} />}
       </Screen>
     );
   }
@@ -230,7 +235,7 @@ export default function PersonPage() {
                 <span className="flex-1 text-row">{formatLongDay(h.occurred_on)}</span>
                 <span className="text-right text-small text-faint">
                   {h.medium ? MEDIUM_LABELS[h.medium] : "Caught up"}
-                  {h.both_logged ? " · you both logged it" : h.shared && !h.logged_by_me ? ` · logged by ${name}` : ""}
+                  {h.both_logged ? " · you both logged it" : h.logged_by_me ? "" : ` · logged by ${name}`}
                 </span>
               </li>
             ))}

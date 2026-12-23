@@ -3,7 +3,7 @@ import { Navigate, useLocation, useParams } from "react-router";
 import { Icon, type IconName, Rings } from "../components/icons";
 import { Screen } from "../components/Layout";
 import { useToast } from "../components/toast";
-import { Avatar, BackLink, Button, Card, Field, SectionTitle, Spinner, Textarea } from "../components/ui";
+import { Avatar, BackLink, Button, Card, Field, LoadError, SectionTitle, Spinner, Textarea } from "../components/ui";
 import { cx } from "../lib/cx";
 import { firstName, formatLongDay } from "../lib/format";
 import { useMe, usePerson } from "../lib/queries";
@@ -27,6 +27,7 @@ export default function InviteReady() {
   const [message, setMessage] = useState(invite?.share_text ?? "");
 
   if (!invite) return <Navigate to={`/people/${id}`} replace />; // opened without a link to send
+  if (person.error && !person.data) return <Screen glow="dusk" nav><LoadError error={person.error} onRetry={() => void person.refetch()} /></Screen>;
   if (!person.data || !me.data) return <Screen glow="dusk" nav><Spinner /></Screen>;
 
   const name = firstName(person.data.display_name);

@@ -3,11 +3,29 @@
  * Push payloads use the Declarative Web Push format ({"web_push": 8030, "notification": {...}}).
  * Safari 18.4+ displays those without running this worker; other browsers deliver them here.
  */
-const SHELL = "stayclose-shell-v3";
+const SHELL = "stayclose-shell-v4";
 const ASSETS = "stayclose-assets-v1";
 
+/** Keep the app's page for when there's no connection, along with the files it needs, and drop the
+ * files only an older release needed. The page is stored last: until its files are here, the
+ * previous page and its files stay usable. */
+async function keepShell(response) {
+  if (!response.ok) return;
+  const html = await response.clone().text();
+  const needed = Array.from(html.matchAll(/(?:src|href)="(\/(?:assets|fonts)\/[^"]+)"/g), (match) => match[1]);
+  if (!needed.some((file) => file.startsWith("/assets/"))) return; // some other page, not the app
+  const assets = await caches.open(ASSETS);
+  await Promise.all(needed.map(async (file) => (await assets.match(file)) || assets.add(file)));
+  const shell = await caches.open(SHELL);
+  await shell.put("/", response);
+  for (const request of await assets.keys()) {
+    const { pathname } = new URL(request.url);
+    if (pathname.startsWith("/assets/") && !needed.includes(pathname)) await assets.delete(request);
+  }
+}
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(SHELL).then((cache) => cache.addAll(["/", "/manifest.webmanifest"])).catch(() => {}));
+  event.waitUntil(fetch("/").then(keepShell).catch(() => {}));
   self.skipWaiting();
 });
 
@@ -46,7 +64,8 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) caches.open(SHELL).then((cache) => cache.put("/", response.clone()));
+          // Copied right away: once the browser starts reading the page, it's too late.
+          event.waitUntil(keepShell(response.clone()).catch(() => {}));
           return response;
         })
         .catch(() => caches.match("/").then((hit) => hit || Response.error())),

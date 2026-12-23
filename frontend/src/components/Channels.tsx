@@ -4,21 +4,17 @@ import { api, errorMessage } from "../lib/api";
 import { cx } from "../lib/cx";
 import { currentPushSubscription, deviceLabel, deviceNoun, endpointHash, pushSupport, subscribeToPush } from "../lib/device";
 import { keys, useChannels, useConfig, useMe } from "../lib/queries";
-import type { Channel, Me } from "../lib/types";
+import { arrival } from "../lib/reminders";
+import type { Channel } from "../lib/types";
 import { Icon, type IconName } from "./icons";
 import { useToast } from "./toast";
-import { Button, ButtonLink, chipClass, IconTile, Notice } from "./ui";
+import { Button, ButtonLink, chipClass, IconTile, LoadError, Notice, Spinner } from "./ui";
 
 const KIND: Record<Channel["kind"], { icon: IconName; name: string }> = {
   webpush: { icon: "bell", name: "Notifications" },
   telegram: { icon: "send", name: "Telegram" },
   email: { icon: "mail", name: "Email" },
 };
-const WEEKDAYS = ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"];
-
-function arrival(me: Me): string {
-  return me.digest.frequency === "weekly" ? `${WEEKDAYS[me.digest.weekday]} at ${me.digest.time}` : `at ${me.digest.time}`;
-}
 
 /** The hash of this browser's push subscription, so its own channel can be recognised. */
 function useThisDevicePush(): string | null {
@@ -151,10 +147,15 @@ export function Channels() {
     mutationFn: async () => {
       // Open the window inside the tap so popup blockers allow it, then point it at the bot.
       const popup = config.data?.telegram_bot_username ? window.open("", "_blank") : null;
-      const link = await api.post<{ url: string | null; start_token: string }>("/api/channels/telegram/link");
-      if (popup && link.url) popup.location.href = link.url;
-      else popup?.close();
-      return link;
+      try {
+        const link = await api.post<{ url: string | null; start_token: string }>("/api/channels/telegram/link");
+        if (popup && link.url) popup.location.href = link.url;
+        else popup?.close();
+        return link;
+      } catch (error) {
+        popup?.close();
+        throw error;
+      }
     },
     onSuccess: (link) => {
       setTelegramToken(link.start_token);
@@ -168,7 +169,7 @@ export function Channels() {
     onError: (e) => toast(errorMessage(e)),
   });
 
-  const list = channels.data ?? [];
+  const list = channels.data ?? []; // until it loads, nothing below is shown: a guess would be wrong
   const primary = list.find((c) => c.primary);
   const backupFor = (channel: Channel) => (primary && primary.id !== channel.id ? KIND[primary.kind].name : null);
   const here = list.find((c) => c.kind === "webpush" && deviceHash !== null && c.endpoint_hash === deviceHash);
@@ -189,6 +190,7 @@ export function Channels() {
     unsupported: "This browser can't show notifications",
   }[support];
 
+  if (!channels.data) return channels.error ? <LoadError error={channels.error} onRetry={() => void channels.refetch()} /> : <Spinner />;
   return (
     <>
       <ul className="divide-y divide-line">
@@ -252,7 +254,7 @@ export function Channels() {
           <Row icon="mail" title="Email" detail="Add an email to your account to use it" />
         )}
       </ul>
-      {channels.data && !primary && (
+      {!primary && (
         <div className="pt-1 pb-3">
           <Notice tone="amber">Nothing is on yet, so reminders have nowhere to go. You'll still see them on Today.</Notice>
         </div>

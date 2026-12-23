@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { MutationCache, onlineManager, QueryCache, QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./api";
 import type { Channel, Me, PeopleResponse, PersonDetail, PublicConfig, StatusInfo, Today } from "./types";
 
@@ -14,6 +14,36 @@ export const keys = {
   blocks: ["blocks"] as const,
   statusHistory: ["status-history"] as const,
 };
+
+/** The session ended somewhere else, or ran out. Every screen then leads to signing in. */
+function noticeSignOut(error: unknown) {
+  if (error instanceof ApiError && error.status === 401) queryClient.setQueryData(keys.me, null);
+}
+
+export const queryClient: QueryClient = new QueryClient({
+  queryCache: new QueryCache({ onError: noticeSignOut }),
+  mutationCache: new MutationCache({ onError: noticeSignOut }),
+  defaultOptions: {
+    queries: {
+      // Don't hammer the server on client errors (401, 404...); retry network blips once.
+      retry: (count, error) => !(error instanceof ApiError && error.status > 0 && error.status < 500) && count < 1,
+      refetchOnWindowFocus: true, // coming back from WhatsApp refreshes Today
+      refetchOnReconnect: true,
+      networkMode: "always", // offline, say so, instead of waiting in silence for a connection
+    },
+    mutations: { networkMode: "always" },
+  },
+});
+
+// It assumes there's a connection until it hears otherwise. Opened without one, the app would miss it coming back.
+if (globalThis.navigator?.onLine === false) onlineManager.setOnline(false);
+
+/** Someone signed in. What an earlier account left in this tab goes first, so the next person on
+ * a shared device never catches a glimpse of it. */
+export function startSession(user: Me): void {
+  queryClient.removeQueries({ type: "inactive" });
+  queryClient.setQueryData(keys.me, user);
+}
 
 export function useMe() {
   return useQuery({

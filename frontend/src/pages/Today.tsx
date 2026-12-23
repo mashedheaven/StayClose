@@ -5,7 +5,7 @@ import { Screen } from "../components/Layout";
 import { DuePersonCard } from "../components/ReachButtons";
 import { SaveAccountCard } from "../components/SaveAccount";
 import { useToast } from "../components/toast";
-import { Avatar, Banner, Button, ButtonLink, Card, EmptyState, ListCard, SectionTitle, Spinner } from "../components/ui";
+import { Avatar, Banner, Button, ButtonLink, Card, EmptyState, ListCard, LoadError, SectionTitle, Spinner } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { firstName, formatToday, timingLabel } from "../lib/format";
 import { useMe, useRefresh, useToday } from "../lib/queries";
@@ -18,12 +18,12 @@ export default function Today() {
 
   const act = useMutation({
     mutationFn: ({ path, body }: { path: string; body?: object }) => api.post(path, body ?? {}),
-    onSuccess: () => void refresh(),
+    onSuccess: () => refresh(), // the buttons wait for the page to catch up, so nothing is answered twice
     onError: (e) => toast(errorMessage(e)),
   });
 
   if (today.isPending) return <Screen glow="meadow" nav><Spinner /></Screen>;
-  if (today.error) return <Screen glow="meadow" nav><p className="py-16 text-center text-muted">{errorMessage(today.error)}</p></Screen>;
+  if (!today.data) return <Screen glow="meadow" nav><LoadError error={today.error} onRetry={() => void today.refetch()} /></Screen>;
   const t = today.data;
   const quietDay = t.due.length === 0;
 

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { Channels } from "../components/Channels";
 import { EmptyCircle } from "../components/Circle";
 import { Icon, Rings } from "../components/icons";
@@ -11,6 +11,7 @@ import { cx } from "../lib/cx";
 import { allTimeZones, browserTimeZone } from "../lib/device";
 import { keys, useMe } from "../lib/queries";
 import type { Me } from "../lib/types";
+import { useGoNext } from "./Login";
 
 // 08:00-21:00: outside the default quiet hours (22:00-08:00), so the time picked is the time it arrives.
 const TIMES = Array.from({ length: 14 }, (_, i) => `${String(i + 8).padStart(2, "0")}:00`);
@@ -56,7 +57,7 @@ function Preview({ time }: { time: string }) {
 export default function Welcome() {
   const me = useMe();
   const client = useQueryClient();
-  const navigate = useNavigate();
+  const goNext = useGoNext();
   const [params] = useSearchParams();
   const next = params.get("next");
   const [step, setStep] = useState(1);
@@ -79,7 +80,6 @@ export default function Welcome() {
     save.mutate({ display_name: name.trim(), timezone }, { onSuccess: () => advance(2) });
   }
 
-  const done = (to: string) => navigate(to, { replace: true });
   const cameFromInvite = next?.startsWith("/people/");
   const problem = save.error && <Notice tone="amber">{errorMessage(save.error)}</Notice>;
 
@@ -141,12 +141,12 @@ export default function Welcome() {
     >
       <Card radius="rounded-hero" padding="px-4 pt-4" className="mt-1 overflow-hidden"><EmptyCircle /></Card>
       <div className="mt-1.5 flex flex-col gap-1.5">
-        {cameFromInvite && next ? (
-          <Button size="lg" className="w-full" onClick={() => done(next)}>Continue</Button>
+        {cameFromInvite ? (
+          <Button size="lg" className="w-full" onClick={() => goNext(next)}>Continue</Button>
         ) : (
           <>
-            <Button size="lg" className="w-full" onClick={() => done("/people/new")}><Icon name="plus" /> Add someone</Button>
-            <Button variant="text" className="w-full" onClick={() => done(next ?? "/today")}>I'll do it later</Button>
+            <Button size="lg" className="w-full" onClick={() => goNext("/people/new")}><Icon name="plus" /> Add someone</Button>
+            <Button variant="text" className="w-full" onClick={() => goNext(next)}>I'll do it later</Button>
           </>
         )}
       </div>

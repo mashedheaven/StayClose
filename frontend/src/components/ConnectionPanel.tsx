@@ -1,10 +1,10 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { api, errorMessage } from "../lib/api";
 import { firstName, formatLongDay, inDays, isoDate, rhythmLabel, rhythmOptions } from "../lib/format";
-import { useRefresh } from "../lib/queries";
-import type { PersonDetail } from "../lib/types";
+import { keys, useRefresh } from "../lib/queries";
+import type { ConnectionInfo, PersonDetail } from "../lib/types";
 import { Icon } from "./icons";
 import { useToast } from "./toast";
 import { Button, Card, Field, Notice, OptionCard, Rule, Select, Sheet, SheetActions, Textarea, Toggle } from "./ui";
@@ -19,6 +19,7 @@ const PAUSES = [
 export function ConnectionPanel({ person }: { person: PersonDetail }) {
   const conn = person.connection!;
   const name = firstName(person.display_name);
+  const client = useQueryClient();
   const refresh = useRefresh();
   const toast = useToast();
   const navigate = useNavigate();
@@ -28,13 +29,23 @@ export function ConnectionPanel({ person }: { person: PersonDetail }) {
   const [goodbye, setGoodbye] = useState("");
   const close = () => setSheet(null);
 
+  const base = `/api/connections/${conn.id}`;
   const call = useMutation({
-    mutationFn: ({ path, body, method = "post" }: { path: string; body?: object; method?: "post" | "patch" }) =>
-      method === "patch" ? api.patch(path, body ?? {}) : api.post(path, body ?? {}),
-    onSuccess: () => void refresh(),
+    mutationFn: ({ path, body }: { path: string; body?: object }) => api.post(path, body ?? {}),
+    onSuccess: () => refresh(),
     onError: (e) => toast(errorMessage(e)),
   });
-  const base = `/api/connections/${conn.id}`;
+  // A switch moves as soon as it's tapped: waiting for a slow network feels like it didn't work.
+  // Once the save is done, or has failed, the page shows what the server has.
+  const change = useMutation({
+    mutationFn: ({ body }: { body: object; shown: Partial<ConnectionInfo> }) => api.patch(base, body),
+    onMutate: async ({ shown }) => {
+      await client.cancelQueries({ queryKey: keys.person(person.id) });
+      client.setQueryData<PersonDetail>(keys.person(person.id), (now) => now?.connection ? { ...now, connection: { ...now.connection, ...shown } } : now);
+    },
+    onError: (e) => toast(errorMessage(e)),
+    onSettled: () => refresh(),
+  });
 
   if (!conn.active) return null; // you left: nothing here is yours to manage any more
 
@@ -64,7 +75,7 @@ export function ConnectionPanel({ person }: { person: PersonDetail }) {
 
         <Field label="Your rhythm" hint={`You both use the slower of your two rhythms: ${rhythmLabel(conn.shared_cadence_days).toLowerCase()}.`}>
           {(id) => (
-            <Select id={id} value={conn.my_preferred_cadence_days} onChange={(e) => call.mutate({ path: base, method: "patch", body: { preferred_cadence_days: Number(e.target.value) } })}>
+            <Select id={id} value={conn.my_preferred_cadence_days} onChange={(e) => { const days = Number(e.target.value); change.mutate({ body: { preferred_cadence_days: days }, shown: { my_preferred_cadence_days: days } }); }}>
               {rhythmOptions(conn.my_preferred_cadence_days).map((r) => <option key={r.days} value={r.days}>{r.label}</option>)}
             </Select>
           )}
@@ -75,13 +86,13 @@ export function ConnectionPanel({ person }: { person: PersonDetail }) {
             label={`Show ${name} my status`}
             description="“Open” or “Slow to reply”, plus your one-line update. Never when you were last online."
             checked={conn.share_status}
-            onChange={(value) => call.mutate({ path: base, method: "patch", body: { share_status: value } })}
+            onChange={(value) => change.mutate({ body: { share_status: value }, shown: { share_status: value } })}
           />
           <Toggle
             label={`Let ${name} send me “Thinking of you”`}
             description="At most once per rhythm, delivered quietly. It also lets them keep a faster rhythm than yours."
             checked={conn.allow_nudges}
-            onChange={(value) => call.mutate({ path: base, method: "patch", body: { allow_nudges: value } })}
+            onChange={(value) => change.mutate({ body: { allow_nudges: value }, shown: { allow_nudges: value } })}
           />
         </div>
 

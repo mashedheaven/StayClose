@@ -9,6 +9,7 @@ import {
   useRef,
 } from "react";
 import { Link, type LinkProps } from "react-router";
+import { errorMessage } from "../lib/api";
 import { cx } from "../lib/cx";
 import { avatarTone, initials } from "../lib/format";
 import { Icon, type IconName, Rings } from "./icons";
@@ -39,7 +40,7 @@ interface Look {
 
 function buttonClass({ variant = "primary", size = "md" }: Look, className?: string): string {
   return cx(
-    "inline-flex items-center justify-center gap-2 rounded-full font-semibold tracking-[-0.005em] transition select-none",
+    "inline-flex items-center justify-center gap-2 rounded-full font-semibold tracking-[-0.005em] wrap-anywhere transition select-none",
     "cursor-pointer disabled:cursor-not-allowed disabled:opacity-55",
     SIZES[size],
     variant === "text" ? "px-2.5" : PADDING[size],
@@ -332,6 +333,16 @@ export function Spinner({ label = "Loading" }: { label?: string }) {
     <div className="flex justify-center py-20 text-faint" role="status">
       <span aria-hidden className="size-6 animate-spin-slow rounded-full border-2 border-current border-r-transparent" />
       <span className="sr-only">{label}</span>
+    </div>
+  );
+}
+
+/** Something that couldn't be loaded: why, and another go. */
+export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-col items-center gap-3.5 py-16 text-center">
+      <p className="text-muted">{errorMessage(error)}</p>
+      <Button variant="tonal" size="sm" onClick={onRetry}>Try again</Button>
     </div>
   );
 }

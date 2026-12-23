@@ -1,7 +1,7 @@
 import { useLayoutEffect } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigationType } from "react-router";
 import { AppLayout, Screen } from "./components/Layout";
-import { Spinner } from "./components/ui";
+import { LoadError, Spinner } from "./components/ui";
 import { useMe } from "./lib/queries";
 import DeletedAccount from "./pages/DeletedAccount";
 import DevInbox from "./pages/DevInbox";
@@ -34,6 +34,8 @@ function RequireAuth() {
   const me = useMe();
   const location = useLocation();
   if (me.isPending) return <Screen glow="meadow"><Spinner /></Screen>;
+  // No answer isn't the same as being signed out: offline, say so and stay on this page.
+  if (me.data === undefined) return <Screen glow="meadow"><LoadError error={me.error} onRetry={() => void me.refetch()} /></Screen>;
   const here = location.pathname + location.search;
   if (!me.data) return <Navigate to={`/login?next=${encodeURIComponent(here)}`} replace />;
   if (me.data.deletion_scheduled_for) return <DeletedAccount me={me.data} />;

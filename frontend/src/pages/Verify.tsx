@@ -1,11 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { Icon, type IconName } from "../components/icons";
 import { Screen } from "../components/Layout";
-import { Brand, Button, ButtonLink, Card, Notice, Spinner } from "../components/ui";
+import { Brand, Button, ButtonLink, Card, LoadError, Notice, Spinner } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
-import { keys } from "../lib/queries";
+import { startSession } from "../lib/queries";
 import type { Me } from "../lib/types";
 import { useGoNext } from "./Login";
 
@@ -28,7 +28,6 @@ function Panel({ icon, title, children }: { icon: IconName; title: string; child
 export default function Verify() {
   const [params] = useSearchParams();
   const token = params.get("token") ?? "";
-  const client = useQueryClient();
   const goNext = useGoNext();
 
   const peek = useQuery({
@@ -39,9 +38,8 @@ export default function Verify() {
   });
   const verify = useMutation({
     mutationFn: () => api.post<{ user: Me; is_new: boolean; next: string | null }>("/api/auth/magic-link/verify", { token }),
-    onSuccess: async ({ user, next }) => {
-      client.setQueryData(keys.me, user);
-      await client.invalidateQueries();
+    onSuccess: ({ user, next }) => {
+      startSession(user);
       goNext(next, user.onboarded ? "/today" : "/welcome");
     },
   });
@@ -52,6 +50,8 @@ export default function Verify() {
       <Brand />
       {peek.isPending && token ? (
         <Spinner />
+      ) : peek.error ? (
+        <LoadError error={peek.error} onRetry={() => void peek.refetch()} />
       ) : peek.data?.valid ? (
         <Panel icon="shield" title={confirming ? "Confirm your email" : "Sign in to StayClose"}>
           <p className="text-base leading-normal text-muted">

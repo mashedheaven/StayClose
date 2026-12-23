@@ -12,11 +12,14 @@ import { cx } from "../lib/cx";
 import { allTimeZones, deviceNoun, isStandalone } from "../lib/device";
 import { formatLongDay } from "../lib/format";
 import { passkeyError, registerPasskey } from "../lib/passkeys";
-import { keys, useMe, useRefresh } from "../lib/queries";
+import { keys, useConfig, useMe, useRefresh } from "../lib/queries";
+import { inQuietHours, quietEnd } from "../lib/reminders";
 import { signOut } from "../lib/session";
 import type { Me } from "../lib/types";
 
 const HOURS = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
+/** On the hour, plus the current time if it isn't (so a select never lies). */
+const hours = (current: string) => (!current || HOURS.includes(current) ? HOURS : [current, ...HOURS]);
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 /* --- Rows that do something --------------------------------------------------------------- */
@@ -49,12 +52,14 @@ function DigestPreferences({ me }: { me: Me }) {
   const client = useQueryClient();
   const toast = useToast();
   const zones = useMemo(() => allTimeZones(), []);
+  const { start, end } = me.quiet_hours;
+  const quiet = start && end && start !== end; // anything else means none
   const [form, setForm] = useState({
     digest_frequency: me.digest.frequency as string,
     digest_weekday: me.digest.weekday,
     digest_time: me.digest.time,
-    quiet_start: me.quiet_hours.start ?? "",
-    quiet_end: me.quiet_hours.end ?? "",
+    quiet_start: quiet ? start : "",
+    quiet_end: quiet ? end : "",
     timezone: me.timezone,
   });
   const save = useMutation({
@@ -65,8 +70,7 @@ function DigestPreferences({ me }: { me: Me }) {
     },
   });
   const set = (key: keyof typeof form, value: string | number) => setForm((f) => ({ ...f, [key]: value }));
-  // Quiet hours need both ends; a start on its own would silently switch them off.
-  const setQuietStart = (value: string) => setForm((f) => ({ ...f, quiet_start: value, quiet_end: value ? f.quiet_end || "08:00" : "" }));
+  const setQuietStart = (value: string) => setForm((f) => ({ ...f, quiet_start: value, quiet_end: quietEnd(value, f.quiet_end) }));
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); save.mutate(); }} className="flex flex-col gap-4">
@@ -82,7 +86,7 @@ function DigestPreferences({ me }: { me: Me }) {
         <Field label="At">
           {(id) => (
             <Select id={id} value={form.digest_time} onChange={(e) => set("digest_time", e.target.value)}>
-              {(HOURS.includes(form.digest_time) ? HOURS : [form.digest_time, ...HOURS]).map((h) => <option key={h} value={h}>{h}</option>)}
+              {hours(form.digest_time).map((h) => <option key={h} value={h}>{h}</option>)}
             </Select>
           )}
         </Field>
@@ -101,7 +105,7 @@ function DigestPreferences({ me }: { me: Me }) {
           {(id) => (
             <Select id={id} value={form.quiet_start} onChange={(e) => setQuietStart(e.target.value)}>
               <option value="">No quiet hours</option>
-              {HOURS.map((h) => <option key={h} value={h}>{h}</option>)}
+              {hours(form.quiet_start).map((h) => <option key={h} value={h}>{h}</option>)}
             </Select>
           )}
         </Field>
@@ -109,11 +113,14 @@ function DigestPreferences({ me }: { me: Me }) {
           {(id) => (
             <Select id={id} value={form.quiet_end} onChange={(e) => set("quiet_end", e.target.value)} disabled={!form.quiet_start}>
               {!form.quiet_start && <option value="">—</option>}
-              {HOURS.filter((h) => h !== form.quiet_start).map((h) => <option key={h} value={h}>{h}</option>)}
+              {hours(form.quiet_end).filter((h) => h !== form.quiet_start).map((h) => <option key={h} value={h}>{h}</option>)}
             </Select>
           )}
         </Field>
       </div>
+      {inQuietHours(form.digest_time, form.quiet_start, form.quiet_end) && (
+        <Notice>{form.digest_time} is inside your quiet hours, so your reminders will wait until {form.quiet_end}.</Notice>
+      )}
       <Field label="Time zone">
         {(id) => (
           <Select id={id} value={form.timezone} onChange={(e) => set("timezone", e.target.value)}>
@@ -266,11 +273,12 @@ function PrivacySafety() {
   const client = useQueryClient();
   const refresh = useRefresh();
   const toast = useToast();
+  const graceDays = useConfig().data?.deletion_grace_days ?? 30;
   const [sheet, setSheet] = useState<"reset" | "delete" | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const history = useQuery({ queryKey: keys.statusHistory, queryFn: () => api.get<{ events: StatusChange[] }>("/api/me/status-history"), enabled: showHistory });
   const blocks = useQuery({ queryKey: keys.blocks, queryFn: () => api.get<{ blocked: { user_id: string; name: string }[] }>("/api/blocks") });
-  const unblock = useMutation({ mutationFn: (id: string) => api.del(`/api/blocks/${id}`), onSuccess: () => client.invalidateQueries({ queryKey: keys.blocks }) });
+  const unblock = useMutation({ mutationFn: (id: string) => api.del(`/api/blocks/${id}`), onSuccess: () => client.invalidateQueries({ queryKey: keys.blocks }), onError: (e) => toast(errorMessage(e)) });
   const reset = useMutation({
     mutationFn: () => api.post<{ left: number }>("/api/me/reset-connections"),
     onSuccess: ({ left }) => {
@@ -296,6 +304,7 @@ function PrivacySafety() {
           <ActionRow icon="clock" end="down" aria-expanded={showHistory} onClick={() => setShowHistory((v) => !v)}>{showHistory ? "Hide" : "Show"} my status history</ActionRow>
           {showHistory && (
             <ul className="flex flex-col gap-1 pb-3 pl-7 text-fine text-muted">
+              {!history.data && <li>{history.error ? errorMessage(history.error) : "Loading…"}</li>}
               {history.data?.events.length === 0 && <li>No changes yet.</li>}
               {history.data?.events.map((e, i) => (
                 <li key={i} className="break-words">
@@ -317,7 +326,7 @@ function PrivacySafety() {
               ))}
             </ul>
           ) : (
-            <p className="text-small text-faint">Nobody. Blocking is silent and can be undone here.</p>
+            <p className="text-small text-faint">{blocks.data ? "Nobody. Blocking is silent and can be undone here." : blocks.error ? errorMessage(blocks.error) : "Loading…"}</p>
           )}
         </div>
         <div>
@@ -336,8 +345,8 @@ function PrivacySafety() {
       </Sheet>
       <Sheet open={sheet === "delete"} onClose={close} title="Delete your account?">
         <p className="text-body text-muted">
-          Shared connections end right away; friends keep only their own notes. Everything else is permanently erased after 30
-          days. Sign back in before then if you change your mind.
+          Shared connections end right away; friends keep only their own notes and catch-ups. Everything else is permanently
+          erased after {graceDays} days. Sign back in before then if you change your mind.
         </p>
         {remove.error && <Notice tone="amber">{errorMessage(remove.error)}</Notice>}
         <SheetActions confirm="Delete my account" onConfirm={() => remove.mutate()} onCancel={close} busy={remove.isPending} />

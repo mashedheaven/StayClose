@@ -99,6 +99,28 @@ class TestSlots:
         assert before.hour == 14 and after.hour == 13  # UTC offset changed from -5 to -4
 
 
+@pytest.mark.parametrize(("frequency", "weekday", "at", "quiet", "arrives"), [
+    # The same table as "when reminders arrive" in frontend/src/lib/lib.test.ts.
+    ("daily", 0, 9, (22, 8), "at 09:00"),
+    ("daily", 0, 23, (22, 8), "at 08:00"),
+    ("daily", 0, 8, (22, 8), "at 08:00"),
+    ("daily", 0, 23, None, "at 23:00"),
+    ("daily", 0, 8, (8, 8), "at 08:00"),
+    ("weekly", 4, 9, (22, 8), "Fridays at 09:00"),
+    ("weekly", 4, 23, (22, 8), "Saturdays at 08:00"),
+    ("weekly", 6, 22, (22, 8), "Mondays at 08:00"),
+    ("weekly", 4, 6, (22, 8), "Fridays at 08:00"),
+    ("weekly", 4, 13, (12, 14), "Fridays at 14:00"),
+])
+def test_reminders_arrive_when_settings_says_they_do(frequency, weekday, at, quiet, arrives):
+    start, end = (time(quiet[0]), time(quiet[1])) if quiet else (None, None)
+    p = prefs(digest_time=time(at), frequency=frequency, weekday=weekday,
+              quiet_start=start, quiet_end=end)
+    slot = next_slot_after(datetime(2026, 3, 4, 4, tzinfo=UTC), p).astimezone(SG)
+    day = f"{slot:%A}s " if frequency == "weekly" else ""
+    assert f"{day}at {slot:%H:%M}" == arrives
+
+
 def test_slot_search_matches_brute_force():
     import random
     from datetime import timedelta

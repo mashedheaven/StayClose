@@ -1,5 +1,5 @@
 import { browserSupportsWebAuthn } from "@simplewebauthn/browser";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { Icon } from "../components/icons";
@@ -7,14 +7,16 @@ import { Screen } from "../components/Layout";
 import { Brand, Button, Card, Chip, Field, Input, Notice, Rule } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { passkeyError, signInWithPasskey } from "../lib/passkeys";
-import { keys, useConfig, useMe } from "../lib/queries";
+import { startSession, useConfig, useMe } from "../lib/queries";
+import { safeNext } from "../lib/session";
 
 /** Server-rendered invite pages need a full page load; app routes use the router. */
 export function useGoNext() {
   const navigate = useNavigate();
-  return (next: string | null | undefined, fallback = "/today") => {
-    if (next?.startsWith("/i/")) window.location.assign(next);
-    else navigate(next || fallback, { replace: true });
+  return (wanted: string | null | undefined, fallback = "/today") => {
+    const next = safeNext(wanted) ?? fallback;
+    if (next.startsWith("/i/")) window.location.assign(next);
+    else navigate(next, { replace: true });
   };
 }
 
@@ -56,7 +58,6 @@ function LinkSent({ email, onReset }: { email: string; onReset: () => void }) {
 export default function Login() {
   const [params] = useSearchParams();
   const next = params.get("next");
-  const client = useQueryClient();
   const goNext = useGoNext();
   const me = useMe();
   const [email, setEmail] = useState("");
@@ -71,14 +72,7 @@ export default function Login() {
     mutationFn: () => api.post("/api/auth/magic-link", { email: email.trim(), next }),
     onSuccess: () => setSentTo(email.trim()),
   });
-  const passkey = useMutation({
-    mutationFn: signInWithPasskey,
-    onSuccess: async (user) => {
-      client.setQueryData(keys.me, user);
-      await client.invalidateQueries();
-      goNext(next);
-    },
-  });
+  const passkey = useMutation({ mutationFn: signInWithPasskey, onSuccess: startSession }); // the effect above moves on
 
   function submit(event: FormEvent) {
     event.preventDefault();

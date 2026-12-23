@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import datetime, timedelta
 from typing import Any
@@ -42,8 +43,9 @@ CHALLENGE_TTL = timedelta(minutes=5)
 
 
 def safe_next_path(path: str | None) -> str | None:
-    """Only same-site relative paths, to rule out open redirects."""
-    if not path or not path.startswith("/") or path.startswith("//") or "\\" in path:
+    """Only same-site relative paths, to rule out open redirects. No white space either: browsers
+    drop tabs and line breaks from an address, so "/<tab>/evil.example" is "//evil.example"."""
+    if not path or not re.fullmatch(r"/(?!/)[^\\\s]*", path):
         return None
     return path[:300]
 

@@ -4,7 +4,7 @@ import { Icon } from "../components/icons";
 import { Screen } from "../components/Layout";
 import { PersonForm, type PersonValues } from "../components/PersonForm";
 import { useToast } from "../components/toast";
-import { BackLink, Spinner } from "../components/ui";
+import { BackLink, LoadError, Spinner } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { firstName } from "../lib/format";
 import { useConfig, useRefresh } from "../lib/queries";
@@ -52,6 +52,8 @@ export default function NewPerson() {
           error={create.error ? errorMessage(create.error) : null}
           onSubmit={(values) => create.mutate(values)}
         />
+      ) : config.error ? (
+        <LoadError error={config.error} onRetry={() => void config.refetch()} />
       ) : (
         <Spinner />
       )}

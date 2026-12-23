@@ -1,9 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, ApiError } from "./api";
 import { endpointHash } from "./device";
 import { placeOnRings, polar, RINGS } from "./circle";
-import { avatarTone, firstName, formatDay, formatLongDay, formatToday, formatWeekday, inDays, initials, isoDate, plural, rhythmLabel, rhythmOptions, sentence, timingLabel } from "./format";
+import { avatarTone, firstName, formatDay, formatLongDay, formatToday, formatWeekday, inDays, initials, isoDate, plural, rhythmLabel, rhythmOptions, sentence, timingLabel, todayIn } from "./format";
+import { keys, queryClient, startSession } from "./queries";
 import { telegramShareUrl, whatsappShareUrl } from "./reach";
-import type { Layer, Person } from "./types";
+import { arrival, quietEnd } from "./reminders";
+import { safeNext } from "./session";
+import type { Layer, Me, Person } from "./types";
 
 const person = (overrides: Partial<Person>): Person =>
   ({ state: "later", next_around: "2026-03-12", ...overrides }) as Person;
@@ -84,6 +88,81 @@ describe("dates", () => {
   it("counts whole calendar days", () => {
     expect(isoDate(inDays(14, december))).toBe("2027-01-02");
     expect(isoDate(inDays(30, december))).toBe("2027-01-18");
+  });
+
+  it("knows what day it is where the user lives, wherever their phone is", () => {
+    const now = new Date("2026-12-31T20:00:00Z");
+    expect(todayIn("America/Los_Angeles", now)).toBe("2026-12-31");
+    expect(todayIn("Asia/Singapore", now)).toBe("2027-01-01");
+    expect(todayIn("Not/AZone", now)).toBe(isoDate(now));
+  });
+});
+
+describe("when reminders arrive", () => {
+  // The same table as the backend's test_reminders_arrive_when_settings_says_they_do.
+  it.each([
+    ["daily", 0, "09:00", "22:00", "08:00", "at 09:00"],
+    ["daily", 0, "23:00", "22:00", "08:00", "at 08:00"],
+    ["daily", 0, "08:00", "22:00", "08:00", "at 08:00"],
+    ["daily", 0, "23:00", null, null, "at 23:00"],
+    ["daily", 0, "08:00", "08:00", "08:00", "at 08:00"],
+    ["weekly", 4, "09:00", "22:00", "08:00", "Fridays at 09:00"],
+    ["weekly", 4, "23:00", "22:00", "08:00", "Saturdays at 08:00"],
+    ["weekly", 6, "22:00", "22:00", "08:00", "Mondays at 08:00"],
+    ["weekly", 4, "06:00", "22:00", "08:00", "Fridays at 08:00"],
+    ["weekly", 4, "13:00", "12:00", "14:00", "Fridays at 14:00"],
+  ] as const)("%s, day %i at %s, quiet %s to %s: %s", (frequency, weekday, time, start, end, expected) => {
+    expect(arrival({ digest: { frequency, weekday, time }, quiet_hours: { start, end } })).toBe(expected);
+  });
+
+  it("never offers quiet hours that end when they start, which would mean none", () => {
+    expect(quietEnd("22:00", "")).toBe("08:00");
+    expect(quietEnd("21:00", "07:00")).toBe("07:00");
+    expect(quietEnd("08:00", "08:00")).toBe("16:00");
+    expect(quietEnd("08:00", "")).toBe("16:00");
+    expect(quietEnd("20:00", "20:00")).toBe("04:00");
+    expect(quietEnd("", "08:00")).toBe("");
+  });
+});
+
+describe("after signing in", () => {
+  it("only ever goes to a page of ours", () => {
+    for (const next of ["/today", "/i/abc123", "/people/42?welcome=1"]) expect(safeNext(next)).toBe(next);
+    for (const next of ["//evil.example", "https://evil.example", "/\\evil.example", "/\t/evil.example", "javascript:alert(1)", "people", "", null, undefined]) {
+      expect(safeNext(next)).toBeNull();
+    }
+  });
+
+  it("starts without anything an earlier account left in this tab", () => {
+    queryClient.setQueryData(keys.people, { people: [person({ display_name: "Somebody else's friend" })] });
+    startSession({ display_name: "Noor" } as Me);
+    expect(queryClient.getQueryData(keys.people)).toBeUndefined();
+    expect(queryClient.getQueryData<Me>(keys.me)?.display_name).toBe("Noor");
+  });
+});
+
+describe("talking to the server", () => {
+  const answer = (body: string, status = 200) => vi.stubGlobal("fetch", async () => new Response(body, { status }));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    queryClient.clear();
+  });
+
+  it("notices when the session has ended", async () => {
+    startSession({ display_name: "Sam" } as Me);
+    answer(JSON.stringify({ error: { code: "not_signed_in", message: "Please sign in." } }), 401);
+    await expect(queryClient.fetchQuery({ queryKey: keys.today, queryFn: () => api.get("/api/today") })).rejects.toThrow("Please sign in.");
+    expect(queryClient.getQueryData(keys.me)).toBeNull(); // null means signed out; undefined, not known
+  });
+
+  it("doesn't take someone else's page for an answer", async () => {
+    answer("<html>Sign in to this Wi-Fi</html>");
+    await expect(api.get("/api/me")).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it("says so when there's no connection", async () => {
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+    await expect(api.get("/api/me")).rejects.toMatchObject({ code: "offline", message: expect.stringContaining("offline") });
   });
 });
 

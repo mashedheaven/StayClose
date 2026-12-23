@@ -92,6 +92,7 @@ def test_next_path_cannot_redirect_off_site():
     assert safe_next_path("//evil.example") is None
     assert safe_next_path("https://evil.example") is None
     assert safe_next_path("/\\evil") is None
+    assert safe_next_path("/\t/evil.example") is None  # browsers drop the tab
 
 
 def test_passkey_register_and_sign_in(app, client, sf):

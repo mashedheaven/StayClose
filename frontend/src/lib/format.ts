@@ -46,6 +46,18 @@ export function isoDate(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+/** Today's date where the user lives, which is the calendar the server goes by. Their phone may
+ * be travelling, and already a day ahead. */
+export function todayIn(timeZone: string | undefined, now = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat("en", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+    const part = (type: string) => parts.find((p) => p.type === type)!.value;
+    return `${part("year")}-${part("month")}-${part("day")}`;
+  } catch {
+    return isoDate(now); // a zone this browser doesn't know
+  }
+}
+
 export function inDays(days: number, from = new Date()): Date {
   return new Date(from.getFullYear(), from.getMonth(), from.getDate() + days);
 }

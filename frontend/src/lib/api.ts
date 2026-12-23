@@ -27,7 +27,8 @@ async function request<T>(method: string, path: string, body?: unknown, init: Re
   }
   if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => null);
-  if (!response.ok) {
+  // Every answer is JSON. A page in its place (a Wi-Fi sign-in, a proxy) isn't ours, whatever its status.
+  if (!response.ok || data === null) {
     const error = data?.error;
     throw new ApiError(response.status, error?.code ?? "error", error?.message ?? "Something went wrong. Please try again.");
   }

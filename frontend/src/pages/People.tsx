@@ -2,8 +2,7 @@ import { Link } from "react-router";
 import { EmptyCircle, YourCircle } from "../components/Circle";
 import { Icon, Rings } from "../components/icons";
 import { Screen } from "../components/Layout";
-import { Avatar, ButtonLink, Card, Chip, type ChipTone, ListCard, SectionTitle, Spinner } from "../components/ui";
-import { errorMessage } from "../lib/api";
+import { Avatar, ButtonLink, Card, Chip, type ChipTone, ListCard, LoadError, SectionTitle, Spinner } from "../components/ui";
 import { RINGS } from "../lib/circle";
 import { timingLabel } from "../lib/format";
 import { usePeople } from "../lib/queries";
@@ -34,7 +33,7 @@ function PersonRow({ person }: { person: Person }) {
 export default function People() {
   const people = usePeople();
   if (people.isPending) return <Screen glow="dawn" nav><Spinner /></Screen>;
-  if (people.error) return <Screen glow="dawn" nav><p className="py-16 text-center text-muted">{errorMessage(people.error)}</p></Screen>;
+  if (!people.data) return <Screen glow="dawn" nav><LoadError error={people.error} onRetry={() => void people.refetch()} /></Screen>;
   const { people: list, layers, limit } = people.data;
   const full = limit > 0 && list.length >= limit;
   const inLayer = (layer: Layer) => list.filter((p) => p.layer === layer);
