@@ -259,6 +259,16 @@ def test_email_digest_offers_a_slower_rhythm_and_a_way_to_stop():
     assert message["Date"] and message["Message-ID"] and message["Auto-Submitted"] == "auto-generated"
 
 
+def test_an_email_subject_is_always_one_line():
+    # Python refuses to send one with a line break in it, and a name could have one.
+    message = build_message(to="sam@example.com", subject="Maya\r\nLin might enjoy a call", text="Hi")
+    assert message["Subject"] == "Maya Lin might enjoy a call"
+
+
+def test_links_survive_a_trailing_slash_in_the_base_url():
+    assert Settings(app_base_url="https://stayclose.example/").app_base_url == "https://stayclose.example"
+
+
 def test_confirming_an_email_reads_differently_from_signing_in():
     subject, text, _ = magic_link_email("https://x.example/auth/verify?token=t", 15, "verify_email")
     assert subject == "Confirm your email for StayClose"

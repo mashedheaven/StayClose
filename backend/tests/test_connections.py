@@ -83,6 +83,19 @@ def test_both_logging_the_same_catch_up_counts_once(app, sf, clock):
                         "shared": True, "logged_by_me": False, "both_logged": True}]
 
 
+def test_answering_late_still_makes_it_one_catch_up(app, sf, clock):
+    """Jamie taps on the day they talk. Three days later, both of them say that they did."""
+    alex, jamie, alex_view, jamie_view = connect_pair(app, sf, clock)
+    clock.advance(days=2)
+    tap = jamie.post(f"/api/people/{jamie_view['id']}/reach-out", json={"medium": "call"}).json()
+    clock.advance(days=3)
+    jamie.post(f"/api/catch-ups/{tap['catch_up_id']}/confirm")
+    detail = alex.post(f"/api/people/{alex_view['id']}/catch-ups",
+                       json={"occurred_on": "2026-03-04", "medium": "call"}).json()
+    [once] = detail["history"]
+    assert once["both_logged"] is True
+
+
 def test_either_persons_log_advances_both_schedules(app, sf, clock):
     alex, jamie, alex_view, jamie_view = connect_pair(app, sf, clock)
     clock.advance(days=6)

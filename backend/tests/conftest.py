@@ -146,11 +146,13 @@ def outbox(sf, channel: str | None = None) -> list[OutboxMessage]:
         return list(session.scalars(stmt))
 
 
-def connect_pair(app, sf, clock, *, inviter_layer: int = 5, invitee_rhythm: int | None = None):
-    """Two signed-in users with a mutual connection. Returns (alex, jamie, alex_person, jamie_person)."""
+def connect_pair(app, sf, clock, *, inviter_layer: int = 5, invitee_rhythm: int | None = None,
+                 tag: str = ""):
+    """Two signed-in users with a mutual connection. Returns (alex, jamie, alex_person, jamie_person).
+    A `tag` gives them other email addresses, so one test can have several pairs."""
     alex, jamie = make_client(app), make_client(app)
-    sign_in(alex, sf, "alex@example.com", "Alex")
-    sign_in(jamie, sf, "jamie@example.com", "Jamie")
+    sign_in(alex, sf, f"alex{tag}@example.com", "Alex")
+    sign_in(jamie, sf, f"jamie{tag}@example.com", "Jamie")
     person = add_person(alex, "Jamie", layer=inviter_layer)
     invite = alex.post(f"/api/people/{person['id']}/invite").json()
     token = invite["url"].rsplit("/", 1)[1]

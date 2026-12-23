@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import hashlib
 
+import pytest
+import requests
 from sqlalchemy import func, select
 
+from stayclose.channels import webpush as webpush_module
 from stayclose.config import get_settings
 from stayclose.main import create_app
 from stayclose.models import (
@@ -120,6 +123,35 @@ def test_telegram_linking_and_answering_from_the_reminder(client, sf, clock):
         assert db.scalar(select(ReminderChannel).where(ReminderChannel.kind == "telegram")).enabled is False
 
 
+def link_telegram(client, *, update_id: int = 1, chat_id: int = 4242, username: str = "sam"):
+    link = client.post("/api/channels/telegram/link").json()
+    start = {"update_id": update_id, "message": {"chat": {"id": chat_id}, "from": {"username": username},
+                                                 "text": f"/start {link['start_token']}"}}
+    assert client.post("/telegram/webhook", json=start, headers=WEBHOOK).status_code == 200
+
+
+def test_pressing_caught_up_twice_counts_once(app, sf, clock):
+    """The button stays in the chat. The first press joins what Alex logged for the day before."""
+    alex, jamie, alex_view, jamie_view = connect_pair(app, sf, clock)
+    link_telegram(jamie)
+    clock.advance(days=5)
+    alex.post(f"/api/people/{alex_view['id']}/catch-ups", json={"occurred_on": "2026-03-06"})
+    for update_id in (2, 3):
+        press = {"update_id": update_id, "callback_query": {
+            "id": "cb", "data": f"cu:{jamie_view['id']}", "message": {"chat": {"id": 4242}}}}
+        assert jamie.post("/telegram/webhook", json=press, headers=WEBHOOK).status_code == 200
+    [once] = jamie.get(f"/api/people/{jamie_view['id']}").json()["history"]
+    assert once["both_logged"] is True and once["occurred_on"] == "2026-03-06"
+
+
+def test_linking_telegram_again_updates_its_name(client, sf):
+    sign_in(client, sf, "sam@example.com", "Sam")
+    link_telegram(client, update_id=1, chat_id=1, username="old_name")
+    link_telegram(client, update_id=2, chat_id=2, username="new_name")
+    labels = [c["label"] for c in client.get("/api/channels").json()["channels"] if c["kind"] == "telegram"]
+    assert labels == ["@new_name"]
+
+
 def test_telegram_webhook_needs_the_secret(client):
     assert client.post("/telegram/webhook", json={"update_id": 1}).status_code == 403
     assert client.post("/telegram/webhook", json={"update_id": 1},
@@ -201,13 +233,34 @@ def test_a_shared_browser_gets_only_the_latest_accounts_reminders(app, sf):
 
 def test_push_endpoints_must_belong_to_a_browsers_push_service(client, sf):
     sign_in(client, sf, "sam@example.com", "Sam")
-    for endpoint in ("https://storage.googleapis.com/bucket/x", "https://fcm.googleapis.com:8443/send/x"):
+    for endpoint in ("https://storage.googleapis.com/bucket/x", "https://fcm.googleapis.com:8443/send/x",
+                     "https://fcm.googleapis.com:99999/x", "https://fcm.googleapis.com:abc/x", "https://[::1/x"):
         response = client.post("/api/channels/webpush", json={"subscription": {**SUB, "endpoint": endpoint}})
         assert response.status_code == 422, endpoint
     for endpoint in ("https://updates.push.services.mozilla.com/wpush/v2/x",
                      "https://wns2-par02p.notify.windows.com/w/?token=x"):
         response = client.post("/api/channels/webpush", json={"subscription": {**SUB, "endpoint": endpoint}})
         assert response.status_code == 201, endpoint
+
+
+@pytest.mark.parametrize("problem", ["unreachable", "malformed keys", "empty keys"])
+def test_a_push_that_cannot_be_sent_is_reported(client, sf, monkeypatch, problem):
+    sign_in(client, sf, "sam@example.com", "Sam")
+    key = {"unreachable": "k", "malformed keys": "k", "empty keys": ""}[problem]
+    channels = client.post("/api/channels/webpush", json={"subscription": {
+        "endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": {"p256dh": key, "auth": key}}}).json()
+    push = next(c for c in channels["channels"] if c["kind"] == "webpush")
+    monkeypatch.setattr(get_settings(), "vapid_public_key", "set")
+    monkeypatch.setattr(get_settings(), "vapid_private_key", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE")
+    if problem == "unreachable":
+        def no_route(**_: object) -> None:
+            raise requests.ConnectionError("no route to /fcm/send/abc")
+
+        monkeypatch.setattr(webpush_module, "webpush", no_route)
+    test = client.post(f"/api/channels/{push['id']}/test")
+    assert test.status_code == 502 and test.json()["error"]["code"] == "send_failed"
+    [error] = [c["last_error"] for c in client.get("/api/channels").json()["channels"] if c["last_error"]]
+    assert error.startswith("webpush: ") and "abc" not in error  # the endpoint stays on the server
 
 
 def test_a_telegram_chat_belongs_to_one_account_at_a_time(app, sf):
@@ -253,4 +306,17 @@ def test_the_built_app_is_served_with_the_right_caching(tmp_path, monkeypatch, c
     page = client.get("/people/anything")
     assert "id=root" in page.text and page.headers["cache-control"] == "no-cache"
     assert "default-src 'self'" in page.headers["content-security-policy"]
+    direct = client.get("/index.html")
+    assert (direct.headers["cache-control"], direct.headers["content-security-policy"]) == (
+        page.headers["cache-control"], page.headers["content-security-policy"])
     assert client.get("/api/config").json()["deletion_grace_days"] == 30
+
+    # A file from another version of the app. The page in its place would be cached as a script.
+    assert client.get("/assets/app-older.js").status_code == 404
+    for path in ("/%00", "/a%00b", "/" + "a" * 5000, "/..%2f..%2fetc%2fpasswd"):
+        assert "id=root" in client.get(path).text, path[:20]
+
+
+def test_text_the_database_cannot_store_is_refused(client, sf):
+    response = client.post("/api/auth/magic-link", json={"email": "sam@example.com", "next": "/a\x00b"})
+    assert response.status_code == 422 and response.json()["error"]["code"] == "invalid"

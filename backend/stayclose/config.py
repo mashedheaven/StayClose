@@ -10,6 +10,7 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlparse
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 log = logging.getLogger(__name__)
@@ -76,6 +77,11 @@ class Settings(BaseSettings):
 
     # Path to the built SPA (frontend/dist). When set, FastAPI serves it.
     frontend_dist: str = ""
+
+    @field_validator("app_base_url")
+    @classmethod
+    def _no_trailing_slash(cls, url: str) -> str:
+        return url.rstrip("/")  # paths are appended to it
 
     @property
     def is_production(self) -> bool:

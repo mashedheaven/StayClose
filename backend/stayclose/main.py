@@ -9,6 +9,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
+from sqlalchemy.exc import DataError
 
 from .api import auth, channels, me, people, social, system, telegram
 from .clock import Clock, SystemClock
@@ -87,6 +88,15 @@ def create_app(clock: Clock | None = None, rng: random.Random | None = None) -> 
             status_code=422,
         )
 
+    @app.exception_handler(DataError)
+    async def data_error(_: Request, exc: DataError) -> JSONResponse:
+        """Something PostgreSQL can't store, such as a NUL character in a text field."""
+        log.warning("rejected by the database: %s", type(exc.orig).__name__)  # never the values
+        return JSONResponse(
+            {"error": {"code": "invalid", "message": "Something in there can't be saved."}},
+            status_code=422,
+        )
+
     for router in (auth.router, me.router, people.router, social.router, channels.router,
                    system.router, telegram.router, invite_pages.router):
         app.include_router(router)
@@ -103,18 +113,22 @@ def create_app(clock: Clock | None = None, rng: random.Random | None = None) -> 
 
 def _mount_spa(app: FastAPI, dist: Path) -> None:
     """Serve the built PWA (single origin: cookies, push and passkeys all just work)."""
-    index = dist / "index.html"
+    root = dist.resolve()
+    index = root / "index.html"
     if not index.exists():
         log.warning("frontend_dist %s has no index.html; not serving the SPA", dist)
         return
-    root = dist.resolve()
 
     @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def spa(path: str) -> Response:
         if ("/" + path).startswith(BACKEND_PREFIXES):
             return JSONResponse({"error": {"code": "not_found", "message": "Not found."}}, 404)
-        candidate = (root / path).resolve()
-        if path and candidate.is_file() and candidate.is_relative_to(root):
+        try:
+            candidate = (root / path).resolve()
+            found = candidate.is_file() and candidate.is_relative_to(root) and candidate != index
+        except (OSError, ValueError):  # a name no file can have: too long, or with a NUL in it
+            found = False
+        if found:
             headers = {}
             if path.startswith("assets/"):
                 headers["Cache-Control"] = "public, max-age=31536000, immutable"
@@ -123,6 +137,9 @@ def _mount_spa(app: FastAPI, dist: Path) -> None:
             elif path in ("sw.js", "manifest.webmanifest"):
                 headers["Cache-Control"] = "no-cache"
             return FileResponse(candidate, headers=headers)
+        if path.startswith(("assets/", "fonts/")):
+            # From another version of the app. Answering with the page would get it cached as a script.
+            return Response(status_code=404)
         return FileResponse(index, headers={"Content-Security-Policy": SPA_CSP,
                                             "Cache-Control": "no-cache"})
 

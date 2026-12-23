@@ -84,13 +84,11 @@ def person_summary(db: Session, user: AppUser, contact: TrackedContact, now: dat
     resting = rel.resting(now)
     handle, _ = decrypt_private(user, contact)
     friend_status = None
-    friend_name = None
-    if rel.linked and rel.other is not None:
-        friend_name = rel.other.user.display_name
-        if (rel.connection and rel.connection.state == "active" and rel.other.state != "left"
-                and rel.other.share_status and rel.other.user.deleted_at is None):
-            availability, life = visible_status(rel.other.user, now)
-            friend_status = {"availability": availability, "life_update": life}
+    if (rel.connection is not None and rel.connection.state == "active" and rel.other is not None
+            and rel.other.state != "left" and rel.other.share_status
+            and rel.other.user.deleted_at is None):
+        availability, life = visible_status(rel.other.user, now)
+        friend_status = {"availability": availability, "life_update": life}
     cadence = rel.cadence()
     return {
         "id": str(contact.id),
@@ -117,7 +115,7 @@ def person_summary(db: Session, user: AppUser, contact: TrackedContact, now: dat
         },
         "shared": rel.linked,
         "connection_id": str(contact.connection_id) if contact.connection_id else None,
-        "friend_name": friend_name,
+        "friend_name": rel.friend_name,
         "friend_status": friend_status,
         "invite": _invite_payload(invite_status(db, contact, now)),
         "pending_catch_up_id": str(pending.id) if pending else None,
@@ -126,17 +124,16 @@ def person_summary(db: Session, user: AppUser, contact: TrackedContact, now: dat
 
 
 def person_detail(db: Session, user: AppUser, contact: TrackedContact, now: datetime) -> dict[str, Any]:
-    from ..services.contacts import pending_catch_up
-
-    data = person_summary(db, user, contact, now, pending=pending_catch_up(db, user, contact))
+    pending = catchup_service.pending_for_contact(db, contact)
+    data = person_summary(db, user, contact, now, pending=pending[0] if pending else None)
     _, notes = decrypt_private(user, contact)
     data["notes"] = notes
     data["history"] = [
         {"id": str(c.id), "occurred_on": iso(c.occurred_on), "medium": c.medium,
-         "shared": c.connection_id is not None,
+         "shared": (shared := catchup_service.in_shared_log(contact, c)),
          "logged_by_me": c.logged_by == user.id,
-         "both_logged": c.confirmed_by is not None}
-        for c in catchup_service.history(db, user, contact)
+         "both_logged": shared and c.confirmed_by is not None}
+        for c in catchup_service.history(db, contact)
     ]
     rel = Relationship(contact)
     if rel.linked and rel.connection is not None and rel.me is not None:

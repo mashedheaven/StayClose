@@ -14,7 +14,8 @@ from ..config import get_settings
 from ..crypto import UserCipher, get_crypto
 from ..errors import AppError
 from ..models import AppUser, ConnectionMember, ReminderChannel, StatusEvent, TrackedContact
-from ..relationships import reschedule
+from ..relationships import lock_connections_of, reschedule
+from ..text import clean_name, one_line
 
 AVAILABILITY = ("open", "slow")
 PRESENCE = ("active", "quiet", "away")
@@ -28,7 +29,7 @@ def normalize_email(email: str) -> str:
 def validate_timezone(name: str) -> str:
     try:
         ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError) as exc:
+    except (ZoneInfoNotFoundError, ValueError, OSError) as exc:  # OSError: a folder, like "America"
         raise AppError(422, "bad_timezone", "That time zone isn't recognised.") from exc
     return name
 
@@ -43,7 +44,7 @@ def create_user(
     timezone: str | None = None,
 ) -> AppUser:
     user = AppUser(
-        display_name=display_name.strip()[:80] or "Friend",
+        display_name=clean_name(display_name) or "Friend",
         email=normalize_email(email) if email else None,
         is_guest=is_guest,
         timezone=validate_timezone(timezone) if timezone else "Asia/Singapore",
@@ -129,7 +130,7 @@ def set_status(
     """
     if availability not in AVAILABILITY:
         raise AppError(422, "bad_availability", "Status must be 'open' or 'slow'.")
-    life_update = (life_update or "").strip() or None
+    life_update = one_line(life_update or "") or None
     if life_update and len(life_update) > LIFE_UPDATE_MAX:
         raise AppError(422, "life_update_too_long", "Keep the life update to one short line.")
 
@@ -180,6 +181,7 @@ def set_presence(db: Session, user: AppUser, presence: str, now: datetime) -> No
 
 def reschedule_user_and_friends(db: Session, user: AppUser, now: datetime) -> None:
     """Recompute cursors for the user's own contacts and for friends' contacts of the user."""
+    lock_connections_of(db, user)
     own = db.scalars(select(TrackedContact).where(TrackedContact.owner_id == user.id)).all()
     friend_contacts = db.scalars(
         select(TrackedContact)

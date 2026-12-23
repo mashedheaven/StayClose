@@ -109,6 +109,14 @@ def test_guest_accepts_with_just_a_name(app, client, sf):
     assert funnel == ["invite_sent", "invite_opened", "invite_accepted"]
 
 
+def test_a_guests_name_stays_on_one_line(app, client, sf):
+    sign_in(client, sf, "sam@example.com", "Sam")
+    _, token = invite_for(client, add_person(client, "Alex")["id"])
+    guest = make_client(app)
+    guest.post(f"/i/{token}/guest", data={"name": " Alex\r\nTan\x00", "rhythm": "30"}, follow_redirects=False)
+    assert guest.get("/api/me").json()["display_name"] == "Alex Tan"
+
+
 def test_the_slower_rhythm_wins_unless_nudges_are_welcome(app, sf, clock):
     alex, jamie, alex_view, jamie_view = connect_pair(app, sf, clock, inviter_layer=5, invitee_rhythm=30)
     assert alex_view["connection"]["shared_cadence_days"] == 30

@@ -17,6 +17,7 @@ from ..services import auth as auth_service
 from ..services import connections as connection_service
 from ..services import privacy as privacy_service
 from ..services import users as user_service
+from ..text import clean_name
 from .deps import clear_session_cookie, current_user, current_user_any, get_now, get_rng
 from .presenters import iso, me_payload, status_payload
 
@@ -58,7 +59,7 @@ def update_me(body: MeUpdate, user: AppUser = Depends(current_user), db: Session
               now: datetime = Depends(get_now)) -> dict:
     fields = body.model_fields_set
     if "display_name" in fields and body.display_name is not None:
-        name = body.display_name.strip()
+        name = clean_name(body.display_name)
         if not name:
             raise AppError(422, "name_required", "Add the name your friends know you by.")
         user.display_name = name

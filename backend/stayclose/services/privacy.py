@@ -2,7 +2,8 @@
 
 Deleting an account:
 * takes effect for shared data at once: every membership is set to `left`, and each friend's
-  side falls back to their own private tracked contact (they keep their notes, lose shared data);
+  side falls back to their own private tracked contact (they keep their notes and the catch-ups
+  they logged, and lose the ones only the other person did);
 * signs the user out everywhere and cancels open invites;
 * hard-deletes everything else after a 30-day grace period (the user can restore before then).
 """
@@ -13,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import delete, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..analytics import track
 from ..config import get_settings
@@ -30,8 +31,9 @@ from ..models import (
     StatusEvent,
     TrackedContact,
 )
-from ..relationships import reschedule
+from ..relationships import lock_connections_of, mark_left, reschedule
 from .auth import revoke_all_sessions
+from .catchups import history, in_shared_log, keep_entries, pending_for_contact
 from .contacts import decrypt_private
 from .invites import revoke_all_open
 
@@ -47,8 +49,10 @@ def export_user_data(db: Session, user: AppUser, now: datetime) -> dict[str, Any
     contact_rows = []
     for c in contacts:
         handle, notes = decrypt_private(user, c)
-        catch_ups = db.scalars(select(CatchUp).where(CatchUp.tracked_contact_id == c.id)
-                               .order_by(CatchUp.occurred_on)).all()
+        # What the app shows them, not the rows on their own contact: those also change when the
+        # other person in a connection leaves.
+        catch_ups = sorted([*history(db, c, limit=None), *pending_for_contact(db, c)],
+                           key=lambda cu: cu.occurred_on)
         contact_rows.append({
             "id": str(c.id),
             "display_name": c.display_name,
@@ -62,7 +66,7 @@ def export_user_data(db: Session, user: AppUser, now: datetime) -> dict[str, Any
             "created_at": _iso(c.created_at),
             "catch_ups": [
                 {"occurred_on": _iso(cu.occurred_on), "medium": cu.medium, "status": cu.status,
-                 "shared": cu.connection_id is not None}
+                 "shared": in_shared_log(c, cu), "logged_by_me": cu.logged_by == user.id}
                 for cu in catch_ups
             ],
         })
@@ -117,27 +121,32 @@ def export_user_data(db: Session, user: AppUser, now: datetime) -> dict[str, Any
 
 def request_deletion(db: Session, user: AppUser, now: datetime) -> datetime:
     """Returns when the account will be permanently deleted."""
+    lock_connections_of(db, user)
     user.deleted_at = now
-    memberships = db.scalars(select(ConnectionMember).where(ConnectionMember.user_id == user.id)).all()
     fallen_back: list[TrackedContact] = []
-    for member in memberships:
-        conn = db.get(Connection, member.connection_id)
-        member.state = "left"
-        member.left_at = member.left_at or now
-        if conn is None:
-            continue
-        conn.state = "ended"
-        conn.ended_at = conn.ended_at or now
-        contacts = db.scalars(select(TrackedContact).where(TrackedContact.connection_id == conn.id)).all()
-        for contact in contacts:
-            if contact.owner_id == user.id:
-                continue
-            # The friend keeps their own notes and catch-ups, as a private record.
+    for member in db.scalars(
+        select(ConnectionMember).where(ConnectionMember.user_id == user.id)
+        .options(selectinload(ConnectionMember.connection))
+        .execution_options(populate_existing=True)
+    ).all():
+        mark_left(member, now)
+        # Each side falls back to a private record: the friend's from today, and the user's own in
+        # case they come back within the grace period.
+        linked = db.scalars(select(TrackedContact)
+                            .where(TrackedContact.connection_id == member.connection_id)).all()
+        for contact in linked:
+            keep_entries(db, contact)
+        for contact in linked:
             contact.connection_id = None
-            fallen_back.append(contact)
-        # Shared catch-ups logged by the departing user disappear from the friend's view.
-        db.execute(update(CatchUp).where(CatchUp.connection_id == conn.id)
-                   .values(connection_id=None), execution_options={"synchronize_session": False})
+        fallen_back.extend(c for c in linked if c.owner_id != user.id)
+        db.execute(update(CatchUp).where(CatchUp.connection_id == member.connection_id)
+                   .values(connection_id=None, confirmed_by=None),
+                   execution_options={"synchronize_session": False})
+    # Entries of theirs that friends kept from connections that ended earlier.
+    friends_contacts = select(TrackedContact.id).where(TrackedContact.owner_id != user.id)
+    db.execute(delete(CatchUp).where(CatchUp.logged_by == user.id,
+                                     CatchUp.tracked_contact_id.in_(friends_contacts)),
+               execution_options={"synchronize_session": False})
     db.execute(delete(Nudge).where(or_(Nudge.sender_id == user.id, Nudge.recipient_id == user.id)),
                execution_options={"synchronize_session": False})
     revoke_all_open(db, user, now)

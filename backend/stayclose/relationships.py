@@ -9,9 +9,14 @@ The scheduler and every API mutation go through `Relationship`, so the rules liv
 
 from __future__ import annotations
 
+import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from .cadence import effective_cadence
 from .models import AppUser, Connection, ConnectionMember, TrackedContact
@@ -27,6 +32,8 @@ from .scheduling import (
 
 # Reasons that describe the owner themself; shown to the owner in plain words.
 OWNER_REASONS = {"owner_deleted", "owner_quiet", "owner_away", "paused_by_me"}
+
+NOT_THIS_WEEK = timedelta(days=7)
 
 
 @dataclass(frozen=True)
@@ -91,6 +98,20 @@ class Relationship:
         return self.connection is not None
 
     @property
+    def taking_part(self) -> bool:
+        """Whether the owner is still in the connection, whatever the other person did. Settings,
+        rhythm changes and catch-ups go by this, so they work the same after the other person
+        leaves as they would in an endless pause."""
+        return self.connection is not None and self.me is not None and self.me.state != "left"
+
+    @property
+    def friend_name(self) -> str | None:
+        """What the other person calls themself, as far as the owner may know."""
+        if self.other is None:
+            return None
+        return self.other.name_when_left or self.other.user.display_name
+
+    @property
     def tz(self) -> ZoneInfo:
         return ZoneInfo(self.owner.timezone)
 
@@ -103,7 +124,8 @@ class Relationship:
         return effective_cadence(
             self.me.preferred_cadence_days,
             self.connection.shared_cadence_days,
-            self.other.allow_nudges,
+            # Someone who left reads as having switched signals off, so the rhythm has to agree.
+            self.other.allow_nudges and self.connection.state == "active",
         )
 
     def resting(self, now: datetime) -> Resting | None:
@@ -181,6 +203,35 @@ class Relationship:
 
 def reschedule(contact: TrackedContact, now: datetime) -> None:
     contact.next_due_at = Relationship(contact).compute_next_due_at(now)
+
+
+def lock_connections(db: Session, connection_ids: Iterable[uuid.UUID | None]) -> None:
+    """Wait for anyone else who is changing these connections.
+
+    A change to a shared relationship reaches both people's contacts. If each request locked its
+    own person's contact and then wanted the other's, two friends logging a catch-up at the same
+    moment would deadlock. So everything takes its locks in one order: connections (by id), then
+    contacts, then invites."""
+    ids = {i for i in connection_ids if i is not None}
+    if ids:
+        db.execute(select(Connection.id).where(Connection.id.in_(ids)).order_by(Connection.id)
+                   .with_for_update()).all()
+
+
+def lock_connections_of(db: Session, user: AppUser) -> None:
+    """Every connection the user is or was in: for changes that reach all their friends."""
+    lock_connections(db, db.scalars(
+        select(ConnectionMember.connection_id).where(ConnectionMember.user_id == user.id)).all())
+
+
+def mark_left(member: ConnectionMember, now: datetime) -> None:
+    """End one person's part in a connection."""
+    if member.state == "left":
+        return
+    member.state, member.left_at = "left", now
+    member.name_when_left = member.user.display_name
+    member.connection.state = "ended"
+    member.connection.ended_at = member.connection.ended_at or now
 
 
 def reset_engagement(contact: TrackedContact) -> None:

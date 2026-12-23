@@ -35,6 +35,7 @@ from ..services.invites import (
     mark_opened,
 )
 from ..services.users import create_user, validate_timezone
+from ..text import clean_name
 
 router = APIRouter(tags=["invite-pages"])
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -180,10 +181,10 @@ def accept_as_guest(token: str, request: Request, name: str = Form(""), rhythm: 
         return accept(token, request, rhythm, "", db, now, viewer)
     invite = find_by_token(db, token)
     state = landing_state(db, invite, None, now)
-    clean_name = name.strip()[:80]
+    name = clean_name(name)
     if state != "valid":
         return _render(request, _context(db, token, invite, None, state, now), 409)
-    if not clean_name:
+    if not name:
         return _render(request, _context(db, token, invite, None, state, now,
                                          "Add your name so they know it's you."), 422)
     try:
@@ -191,7 +192,7 @@ def accept_as_guest(token: str, request: Request, name: str = Form(""), rhythm: 
     except AppError:
         timezone = None
     try:
-        user = create_user(db, now=now, display_name=clean_name, is_guest=True, timezone=timezone)
+        user = create_user(db, now=now, display_name=name, is_guest=True, timezone=timezone)
         _, my_contact = accept_invite(db, token, user, now, preferred_cadence_days=_rhythm(rhythm))
         session_token = create_session(db, user, now)
     except AppError as exc:

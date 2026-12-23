@@ -11,6 +11,7 @@ import signal
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 log = logging.getLogger("stayclose")
 
@@ -19,11 +20,13 @@ def _migrate(_: argparse.Namespace) -> None:
     from alembic import command
     from alembic.config import Config
 
-    from .config import get_settings
-
-    cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    cfg.set_main_option("sqlalchemy.url", get_settings().database_url)
-    command.upgrade(cfg, "head")
+    # Beside the package in a checkout. In the Docker image the package is in site-packages, and
+    # the migrations are in the working directory.
+    folders = (Path(__file__).resolve().parent.parent, Path.cwd())
+    ini = next((f / "alembic.ini" for f in folders if (f / "alembic.ini").is_file()), None)
+    if ini is None:
+        sys.exit("alembic.ini not found. Run this from the backend folder.")
+    command.upgrade(Config(str(ini)), "head")  # alembic/env.py reads the database URL
 
 
 def _worker(args: argparse.Namespace) -> None:
@@ -96,6 +99,8 @@ def _metrics(args: argparse.Namespace) -> None:
 
 def _telegram_poll(_: argparse.Namespace) -> None:
     """Local development without a public webhook URL: long-poll getUpdates."""
+    import httpx
+
     from .channels.telegram import call
     from .clock import SystemClock
     from .config import get_settings
@@ -104,16 +109,36 @@ def _telegram_poll(_: argparse.Namespace) -> None:
 
     if not get_settings().telegram_bot_token:
         sys.exit("Set STAYCLOSE_TELEGRAM_BOT_TOKEN first.")
-    call("deleteWebhook", {})
-    offset = 0
-    log.info("polling Telegram (Ctrl+C to stop)")
-    while True:
-        response = call("getUpdates", {"offset": offset, "timeout": 25})
-        for update in response.json().get("result", []):
-            offset = update["update_id"] + 1
-            with session_factory()() as db:
-                handle_update(db, update, SystemClock().now())
-                db.commit()
+
+    def ask(method: str, payload: dict) -> Any:
+        """What Telegram answers, however many tries it takes to get through."""
+        while True:
+            try:
+                answer = call(method, payload, client).json()
+            except (httpx.HTTPError, ValueError) as exc:
+                problem = type(exc).__name__
+            else:
+                if answer["ok"]:
+                    return answer["result"]
+                if answer.get("error_code") in (401, 404):
+                    sys.exit("Telegram doesn't know this bot. Check STAYCLOSE_TELEGRAM_BOT_TOKEN.")
+                problem = answer.get("description")
+            log.warning("no luck with Telegram (%s); trying again in 5 seconds", problem)
+            time.sleep(5)
+
+    with httpx.Client(timeout=35) as client:  # Telegram holds getUpdates open for up to 25 seconds
+        ask("deleteWebhook", {})  # it won't answer getUpdates while there is one
+        log.info("polling Telegram (Ctrl+C to stop)")
+        offset = 0
+        while True:
+            for update in ask("getUpdates", {"offset": offset, "timeout": 25}):
+                offset = update["update_id"] + 1
+                try:
+                    with session_factory()() as db:
+                        handle_update(db, update, SystemClock().now())
+                        db.commit()
+                except Exception:
+                    log.exception("update %s failed; skipping it", update["update_id"])
 
 
 def _set_webhook(_: argparse.Namespace) -> None:
@@ -129,6 +154,7 @@ def _set_webhook(_: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs URLs; Telegram's hold the bot token
     parser = argparse.ArgumentParser(prog="stayclose")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("migrate", help="apply database migrations").set_defaults(func=_migrate)

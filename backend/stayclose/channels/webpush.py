@@ -11,6 +11,7 @@ import json
 import logging
 from typing import Any
 
+import requests
 from pywebpush import WebPushException, webpush
 from sqlalchemy.orm import Session
 
@@ -62,6 +63,11 @@ def push(db: Session, channel: ReminderChannel, payload: dict[str, Any]) -> Send
         status = exc.response.status_code if exc.response is not None else None
         return SendResult(False, error=f"webpush {status}: {exc}"[:300],
                           permanent=status in (404, 410))
+    except (requests.RequestException, ValueError, IndexError) as exc:
+        # The push service can't be reached, or the subscription's keys are malformed. The message
+        # can quote the endpoint, which stays on the server.
+        log.warning("webpush failed: %s", type(exc).__name__)
+        return SendResult(False, error=f"webpush: {type(exc).__name__}")
     return SendResult(True)
 
 

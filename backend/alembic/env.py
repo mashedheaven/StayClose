@@ -14,7 +14,8 @@ if config.config_file_name is not None:
 
 # Allow callers (tests, the CLI) to pass a URL explicitly; otherwise use settings.
 if not config.get_main_option("sqlalchemy.url"):
-    config.set_main_option("sqlalchemy.url", get_settings().database_url)
+    # "%" is special in ini values, and common in URLs: a password with "@" in it has "%40".
+    config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
 

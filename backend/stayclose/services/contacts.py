@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..analytics import track
@@ -16,12 +16,19 @@ from ..config import get_settings
 from ..crypto import contact_aad
 from ..deeplinks import InvalidHandle, normalize_handle
 from ..errors import AppError, not_found
-from ..models import REACH_KINDS, AppUser, CatchUp, Connection, TrackedContact
-from ..relationships import Relationship, reschedule, reset_engagement
+from ..models import REACH_KINDS, AppUser, Connection, TrackedContact
+from ..relationships import (
+    NOT_THIS_WEEK,
+    Relationship,
+    lock_connections,
+    reschedule,
+    reset_engagement,
+)
+from ..text import clean_name
+from .catchups import leave_entries_behind
 from .users import cipher_for
 
 NOTES_MAX = 2000
-NAME_MAX = 80
 # "A little slower": one step along the rhythms the app offers.
 SLOWER = {7: 14, 14: 30, 30: 60, 60: 90, 90: 180, 180: 365, 365: 730}
 
@@ -38,17 +45,26 @@ class ContactInput:
 
 
 def get_owned(db: Session, user: AppUser, contact_id: uuid.UUID, *, lock: bool = False) -> TrackedContact:
+    """One of the user's people. Changes need `lock`, which also covers their connection."""
+    mine = and_(TrackedContact.id == contact_id, TrackedContact.owner_id == user.id)
     stmt = (
-        select(TrackedContact)
-        .where(TrackedContact.id == contact_id, TrackedContact.owner_id == user.id)
+        select(TrackedContact).where(mine)
         .options(selectinload(TrackedContact.connection).selectinload(Connection.members))
     )
     if lock:
-        stmt = stmt.with_for_update(of=TrackedContact)
-    contact = db.scalar(stmt)
-    if contact is None:
-        raise not_found("That person")
-    return contact
+        stmt = stmt.with_for_update(of=TrackedContact).execution_options(populate_existing=True)
+    while True:
+        connection_id = None
+        if lock:
+            connection_id = db.scalar(select(TrackedContact.connection_id).where(mine))
+            lock_connections(db, [connection_id])
+        contact = db.scalar(stmt)
+        if contact is None:
+            raise not_found("That person")
+        if not lock or contact.connection_id == connection_id:
+            return contact
+        # They connected or parted while we waited. Nothing can change now that the contact is
+        # locked, so going round once more settles it.
 
 
 def list_owned(db: Session, user: AppUser) -> list[TrackedContact]:
@@ -77,11 +93,11 @@ def _check_capacity(db: Session, user: AppUser) -> None:
         )
 
 
-def _clean_name(name: str | None) -> str:
-    value = (name or "").strip()
+def _check_name(name: str | None) -> str:
+    value = clean_name(name or "")
     if not value:
         raise AppError(422, "name_required", "Add a name so you know who this is.")
-    return value[:NAME_MAX]
+    return value
 
 
 def _apply_reach(user: AppUser, contact: TrackedContact, kind: str | None, handle: str | None) -> None:
@@ -124,7 +140,7 @@ def create_contact(db: Session, user: AppUser, data: ContactInput, now: datetime
     contact = TrackedContact(
         id=uuid.uuid4(),
         owner_id=user.id,
-        display_name=_clean_name(data.display_name),
+        display_name=_check_name(data.display_name),
         layer=layer,
         cadence_days=_check_cadence(data.cadence_days or default_cadence(layer)),
         created_at=now,
@@ -150,7 +166,7 @@ def update_contact(db: Session, user: AppUser, contact: TrackedContact, data: Co
     from .connections import set_my_preferences  # local import: connections imports contacts
 
     if "display_name" in fields:
-        contact.display_name = _clean_name(data.display_name)
+        contact.display_name = _check_name(data.display_name)
     if "layer" in fields:
         contact.layer = _check_layer(data.layer)
     if "reach_kind" in fields or "reach_handle" in fields:
@@ -166,8 +182,9 @@ def update_contact(db: Session, user: AppUser, contact: TrackedContact, data: Co
     if new_cadence is not None and new_cadence != contact.cadence_days:
         contact.cadence_days = new_cadence
         reset_engagement(contact)
-        if contact.connection_id and contact.connection and contact.connection.state == "active":
-            set_my_preferences(db, user, contact.connection, now, preferred_cadence_days=new_cadence)
+        rel = Relationship(contact)
+        if rel.connection is not None and rel.taking_part:
+            set_my_preferences(db, user, rel.connection, now, preferred_cadence_days=new_cadence)
     contact.updated_at = now
     db.flush()
     reschedule(contact, now)
@@ -177,12 +194,11 @@ def update_contact(db: Session, user: AppUser, contact: TrackedContact, data: Co
 def delete_contact(db: Session, user: AppUser, contact: TrackedContact, now: datetime) -> None:
     from .connections import leave_connection
 
-    if contact.connection_id and contact.connection is not None:
-        connection = contact.connection
-        me = next((m for m in connection.members if m.user_id == user.id), None)
-        if me is not None and me.state != "left":
-            leave_connection(db, user, connection, now, keep_private=False)
-            return  # leave_connection removed the contact
+    rel = Relationship(contact)
+    if rel.connection is not None and rel.taking_part:
+        leave_connection(db, user, rel.connection, now, keep_private=False)
+        return  # leave_connection removed the contact
+    leave_entries_behind(db, contact)  # from a connection they left earlier, keeping the contact
     db.delete(contact)
     track(db, "contact_removed", at=now, user_id=user.id)
 
@@ -190,7 +206,7 @@ def delete_contact(db: Session, user: AppUser, contact: TrackedContact, now: dat
 def snooze(db: Session, user: AppUser, contact: TrackedContact, now: datetime) -> TrackedContact:
     """"Not this week": no reason asked."""
     today = Relationship(contact).today(now)
-    contact.snoozed_until = today + timedelta(days=7)
+    contact.snoozed_until = today + NOT_THIS_WEEK
     reset_engagement(contact)
     reschedule(contact, now)
     track(db, "not_this_week", at=now, user_id=user.id, subject_id=contact.id)
@@ -216,13 +232,3 @@ def decrypt_private(user: AppUser, contact: TrackedContact) -> tuple[str | None,
     handle = cipher.decrypt(contact.reach_handle_enc, contact_aad(contact.id, "reach_handle"))
     notes = cipher.decrypt(contact.private_notes_enc, contact_aad(contact.id, "notes"))
     return handle, notes
-
-
-def pending_catch_up(db: Session, user: AppUser, contact: TrackedContact) -> CatchUp | None:
-    return db.scalar(
-        select(CatchUp)
-        .where(CatchUp.tracked_contact_id == contact.id, CatchUp.status == "pending",
-               CatchUp.logged_by == user.id)
-        .order_by(CatchUp.created_at.desc())
-        .limit(1)
-    )

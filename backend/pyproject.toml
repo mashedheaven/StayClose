@@ -21,6 +21,8 @@ dependencies = [
   "cryptography>=44",
   "pywebpush>=2.0",
   "webauthn>=2.4",
+  # Slim images leave out older zone names, and browsers in India still report "Asia/Calcutta".
+  "tzdata>=2024.2",
 ]
 
 [project.optional-dependencies]

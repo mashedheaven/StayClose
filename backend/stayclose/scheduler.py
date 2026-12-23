@@ -11,7 +11,8 @@ Plan
     cap). Inside it:
       * the owner's due contacts are locked with FOR UPDATE SKIP LOCKED (a row being edited by
         the API right now is simply picked up next tick),
-      * each is re-evaluated through `Relationship` (resting? actually due yet?),
+      * each is re-evaluated through `Relationship` (resting? actually due yet?), and anyone the
+        user is still being asked about ("Did you catch up?") waits for the next slot,
       * the top N by priority become reminders: INSERT ... ON CONFLICT DO NOTHING on
         (tracked_contact_id, cycle_due_date), so at most one reminder per relationship per cycle
         can ever exist, whichever worker gets there first,
@@ -66,7 +67,7 @@ from .scheduling import (
     send_time,
     slot_on_or_after,
 )
-from .services.catchups import caught_up_count
+from .services.catchups import caught_up_count, pending_for_user
 from .services.connections import deliverable_nudges
 from .services.contacts import decrypt_private
 from .services.privacy import hard_delete_expired
@@ -147,6 +148,8 @@ def _plan_for_owner(db: Session, owner_id: uuid.UUID, now: datetime, result: Tic
     if not due:
         return
     prefs = DigestPrefs.for_user(owner)
+    send_at = send_time(now, prefs)
+    asked_about = {p.tracked_contact_id for p in pending_for_user(db, owner)}
 
     candidates = []
     for contact in due:
@@ -163,12 +166,16 @@ def _plan_for_owner(db: Session, owner_id: uuid.UUID, now: datetime, result: Tic
         if target > now:
             contact.next_due_at = target  # not a digest slot yet
             continue
+        if contact.id in asked_about:
+            # Not the reminder's turn yet, but don't spend this cycle on it either: "Not yet" may be
+            # the answer.
+            contact.next_due_at = next_slot_after(send_at, prefs)
+            continue
         key = priority_key(rel.anchor(now), rel.cadence(), contact.layer, rel.today(now))
         candidates.append((key, contact, rel, cycle))
     if not candidates:
         return
 
-    send_at = send_time(now, prefs)
     day_start, day_end = _local_day_bounds(send_at, prefs.tz)
     already = db.scalar(
         select(func.count()).select_from(Reminder).where(
@@ -329,22 +336,21 @@ def build_digest(db: Session, user: AppUser, contacts: list[TrackedContact],
         .options(selectinload(TrackedContact.connection).selectinload(Connection.members))
     ).all()
     by_id = {c.id: c for c in all_contacts}
+    pending = pending_for_user(db, user)
+    asked_about = {p.tracked_contact_id for p in pending}
     more = 0
     slower = []
     for contact in all_contacts:
-        rel = Relationship(contact)
-        if contact.id not in included and rel.display_state(now) == "due":
+        if (contact.id not in included and contact.id not in asked_about  # the same as on Today
+                and Relationship(contact).display_state(now) == "due"):
             more += 1
         if contact.suggest_slower and not contact.slower_prompt_answered:
             slower.append(DigestPerson(str(contact.id), contact.display_name))
 
     confirmations = []
-    pending = db.scalars(select(CatchUp).where(CatchUp.logged_by == user.id,
-                                               CatchUp.status == "pending",
-                                               CatchUp.occurred_on < today)).all()
     for row in pending:
         contact = by_id.get(row.tracked_contact_id)
-        if contact is not None:
+        if contact is not None and row.occurred_on < today:
             confirmations.append(DigestConfirmation(str(row.id), contact.display_name))
 
     nudges = deliverable_nudges(db, user, now, undelivered_only=True)

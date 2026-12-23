@@ -16,7 +16,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, aliased, selectinload
 
 from ..analytics import track
@@ -25,7 +25,6 @@ from ..errors import AppError, not_found
 from ..models import (
     AppUser,
     Block,
-    CatchUp,
     Connection,
     ConnectionMember,
     Invite,
@@ -33,7 +32,14 @@ from ..models import (
     StatusEvent,
     TrackedContact,
 )
-from ..relationships import Relationship, reschedule, reset_engagement
+from ..relationships import (
+    Relationship,
+    lock_connections_of,
+    mark_left,
+    reschedule,
+    reset_engagement,
+)
+from .catchups import keep_entries, leave_entries_behind
 from .invites import revoke_all_open
 
 GOODBYE_MAX = 280
@@ -144,51 +150,44 @@ def leave_connection(db: Session, user: AppUser, conn: Connection, now: datetime
     if note and conn.state == "active":
         conn.goodbye_note = note
         conn.goodbye_from = user.id
-    me.state = "left"
-    me.left_at = now
-    conn.state = "ended"
-    conn.ended_at = conn.ended_at or now
+    mark_left(me, now)
 
-    linked = linked_contacts(db, conn)
-    theirs = next((c for c in linked if c.owner_id != user.id), None)
-    for contact in linked:
-        if contact.owner_id != user.id:
-            continue
-        for invite in db.scalars(select(Invite).where(Invite.tracked_contact_id == contact.id,
+    mine = next((c for c in linked_contacts(db, conn) if c.owner_id == user.id), None)
+    if mine is not None:
+        for invite in db.scalars(select(Invite).where(Invite.tracked_contact_id == mine.id,
                                                       Invite.consumed_at.is_(None),
                                                       Invite.revoked_at.is_(None))):
             invite.revoked_at = now
-        # The shared catch-up log stays exactly as the other person saw it: entries vanishing
-        # from their history would give the leaving away.
+        # Either way the shared catch-up log stays exactly as the other person saw it: entries
+        # vanishing from their history would give the leaving away.
         if keep_private:
-            contact.connection_id = None
+            keep_entries(db, mine)
+            mine.connection_id = None
+            reschedule(mine, now)
         else:
-            if theirs is not None:
-                db.execute(update(CatchUp)
-                           .where(CatchUp.tracked_contact_id == contact.id,
-                                  CatchUp.connection_id == conn.id, CatchUp.status == "confirmed")
-                           .values(tracked_contact_id=theirs.id))
-            db.delete(contact)
+            leave_entries_behind(db, mine)
+            db.delete(mine)
     track(db, "connection_ended", at=now, user_id=user.id, subject_id=conn.id)
-    db.flush()
-    for contact in linked_contacts(db, conn):
-        db.refresh(contact)
-        reschedule(contact, now)
-    for contact in db.scalars(select(TrackedContact).where(TrackedContact.owner_id == user.id,
-                                                           TrackedContact.connection_id.is_(None))):
-        reschedule(contact, now)
+    _reschedule_all(db, conn, now)
 
 
-def block(db: Session, user: AppUser, conn: Connection, now: datetime) -> None:
+def block(db: Session, user: AppUser, connection_id: uuid.UUID, now: datetime) -> None:
+    lock_connections_of(db, user)  # all of them, before any one (see `lock_connections`)
+    conn = get_connection(db, user, connection_id)
     _, other = sides(conn, user)
     if other is not None:
         block_user(db, user, other.user_id, now)
-    leave_connection(db, user, conn, now, keep_private=True)
+    leave_connection(db, user, conn, now)
 
 
 def block_user(db: Session, user: AppUser, other_id: uuid.UUID, now: datetime) -> None:
     if other_id == user.id:
         return
+    # From an invite left open in another tab, they may be staying close with them by now.
+    for conn in _connections(db, user):
+        _, other = sides(conn, user)
+        if other is not None and other.user_id == other_id:
+            leave_connection(db, user, conn, now)
     if db.get(Block, (user.id, other_id)) is None:
         db.add(Block(blocker_id=user.id, blocked_id=other_id, created_at=now))
     # Signals from them disappear.
@@ -277,19 +276,25 @@ def mark_nudge_seen(db: Session, user: AppUser, nudge_id: uuid.UUID, now: dateti
     nudge.seen_at = now
 
 
-def reset_everything(db: Session, user: AppUser, now: datetime) -> int:
-    """Leave every shared connection at once (the breakup-tool logic) and cancel open invites.
-    Your own contacts stay, as private reminders."""
-    # Includes connections the other person already ended: they still read as "resting" here,
-    # and resetting turns every one of them back into a private reminder.
-    conns = db.scalars(
+def _connections(db: Session, user: AppUser) -> list[Connection]:
+    """Every connection the user hasn't left, locked. Includes those the other person already
+    ended: they still read as "resting" here."""
+    lock_connections_of(db, user)
+    return list(db.scalars(
         select(Connection)
         .join(ConnectionMember, ConnectionMember.connection_id == Connection.id)
         .where(ConnectionMember.user_id == user.id, ConnectionMember.state != "left")
         .options(selectinload(Connection.members))
-    ).all()
+        .execution_options(populate_existing=True)
+    ))
+
+
+def reset_everything(db: Session, user: AppUser, now: datetime) -> int:
+    """Leave every shared connection at once (the breakup-tool logic) and cancel open invites.
+    Your own contacts stay, as private reminders."""
+    conns = _connections(db, user)
     for conn in conns:
-        leave_connection(db, user, conn, now, keep_private=True)
+        leave_connection(db, user, conn, now)
     revoke_all_open(db, user, now)
     track(db, "reset_everything", at=now, user_id=user.id, count=len(conns))
     return len(conns)

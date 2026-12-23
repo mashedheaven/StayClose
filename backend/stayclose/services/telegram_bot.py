@@ -46,14 +46,14 @@ def link_chat(db: Session, token: str, chat_id: int, username: str | None, now: 
             ReminderChannel.address.contains({"chat_id": chat_id}))):
         db.delete(other)
     address = {"chat_id": chat_id, "username": username}
+    label = f"@{username}" if username else "Telegram"
     existing = db.scalar(select(ReminderChannel).where(ReminderChannel.user_id == row.user_id,
                                                        ReminderChannel.kind == "telegram"))
     if existing:
         existing.address, existing.enabled, existing.verified_at = address, True, now
-        existing.last_error = None
+        existing.label, existing.last_error = label, None
     else:
-        db.add(ReminderChannel(user_id=row.user_id, kind="telegram", address=address,
-                               label=f"@{username}" if username else "Telegram",
+        db.add(ReminderChannel(user_id=row.user_id, kind="telegram", address=address, label=label,
                                verified_at=now, priority=20, created_at=now))
     send_message(db, chat_id, "You're connected 🌱 Reminders will arrive here, at most once a "
                               "day. You can answer them right from this chat.")
@@ -102,22 +102,22 @@ def handle_update(db: Session, update: dict[str, Any], now: datetime) -> None:
         target = uuid.UUID(ident)
         if action == "cu":
             contact = contact_service.get_owned(db, user, target, lock=True)
-            pending = contact_service.pending_catch_up(db, user, contact)
-            catchup_service.record_catch_up(db, user, contact, occurred_on=None,
-                                            medium=pending.medium if pending else None,
-                                            now=now, pending=pending)
-            answer_callback(callback_id, f"Lovely! Logged your catch-up with {contact.display_name} 🌱")
+            catchup_service.record_catch_up(db, user, contact, occurred_on=None, medium=None, now=now)
+            answer = f"Lovely! Logged your catch-up with {contact.display_name} 🌱"
         elif action == "nw":
             contact = contact_service.get_owned(db, user, target, lock=True)
             contact_service.snooze(db, user, contact, now)
-            answer_callback(callback_id, "No problem. We'll check back next week.")
+            answer = "No problem. We'll check back next week."
         elif action == "cf":
             catchup_service.confirm_pending(db, user, target, now)
-            answer_callback(callback_id, "Lovely! Logged 🌱")
+            answer = "Lovely! Logged 🌱"
         elif action == "nf":
             catchup_service.dismiss_pending(db, user, target)
-            answer_callback(callback_id, "Okay, no worries.")
+            answer = "Okay, no worries."
         else:
-            answer_callback(callback_id, "Sorry, I didn't understand that.")
+            answer = "Sorry, I didn't understand that."
     except (ValueError, AppError):
-        answer_callback(callback_id, "That reminder is out of date. Open StayClose to see the latest.")
+        answer = "That reminder is out of date. Open StayClose to see the latest."
+    # Saved before saying so, and before a slow reply from Telegram can hold up their friend.
+    db.commit()
+    answer_callback(callback_id, answer)

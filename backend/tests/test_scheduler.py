@@ -110,6 +110,28 @@ def test_at_most_three_people_per_digest_and_the_backlog_drains(client, sf, cloc
     assert len(digests(sf)) == 2
 
 
+def test_reaching_out_before_the_digest_only_postpones_the_reminder(client, sf, clock):
+    sign_in(client, sf, "sam@example.com", "Sam")
+    alex = add_person(client, "Alex", layer=150, last_caught_up="long_ago")
+    tap = client.post(f"/api/people/{alex['id']}/reach-out", json={"medium": "text"}).json()
+    simulate(sf, clock, days=2)
+    assert reminders(sf) == []  # waiting for "Did you catch up?"
+    client.post(f"/api/catch-ups/{tap['catch_up_id']}/dismiss")  # not yet
+    simulate(sf, clock, days=1)
+    assert len(reminders(sf)) == 1  # not a year from now
+
+
+def test_more_in_the_app_means_people_today_will_show(client, sf, clock):
+    sign_in(client, sf, "sam@example.com", "Sam")
+    people = [add_person(client, name, last_caught_up="long_ago") for name in "ABCDE"]
+    client.post(f"/api/people/{people[0]['id']}/reach-out", json={"medium": "call"})
+    clock.advance(hours=3)
+    tick(sf, clock.now())
+    [digest] = digests(sf)
+    assert client.get("/api/today").json()["more_due"] == 1  # A is waiting for "Did you catch up?"
+    assert "+1 more in the app" in digest.body and "+1 more in the app" in digest.html
+
+
 def test_quiet_hours_and_time_zones(client, sf, clock):
     sign_in(client, sf, "sam@example.com", "Sam", timezone="America/New_York")
     client.patch("/api/me", json={"digest_time": "23:30"})  # inside quiet hours (22:00-08:00)

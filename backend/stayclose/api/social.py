@@ -108,8 +108,7 @@ def leave(connection_id: uuid.UUID, body: LeaveIn, user: AppUser = Depends(curre
 @router.post("/connections/{connection_id}/block")
 def block(connection_id: uuid.UUID, user: AppUser = Depends(current_user),
           db: Session = Depends(get_db), now: datetime = Depends(get_now)) -> dict:
-    conn = connection_service.get_connection(db, user, connection_id)
-    connection_service.block(db, user, conn, now)
+    connection_service.block(db, user, connection_id, now)
     db.commit()
     return {"ok": True}
 

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..models import OutboxMessage, ReminderChannel
+from ..text import one_line
 from . import Digest, SendResult
 
 log = logging.getLogger(__name__)
@@ -45,7 +46,7 @@ def build_message(*, to: str, subject: str, text: str, html_body: str | None = N
     msg = EmailMessage()
     msg["From"] = settings.email_from
     msg["To"] = to
-    msg["Subject"] = subject
+    msg["Subject"] = one_line(subject)
     # Mail without these is more likely to be filed as spam.
     msg["Date"] = formatdate(usegmt=True)
     sender_domain = parseaddr(settings.email_from)[1].rpartition("@")[2] or None
@@ -109,6 +110,7 @@ def render_digest(digest: Digest) -> tuple[str, str, str]:
                      "from you this week.</p>")
     if digest.more_count:
         lines.append(f"(+{digest.more_count} more in the app)")
+        parts.append(f"<p>+{digest.more_count} more in the app</p>")
     for conf in digest.confirmations:
         lines.append(f"Did you and {conf.name} catch up? You can say so in the app.")
         parts.append(f"<p>Did you and {html.escape(conf.name)} catch up?</p>")

@@ -100,10 +100,13 @@ def _owned(db: Session, user: AppUser, channel_id: uuid.UUID) -> ReminderChannel
 
 
 def _check_push_endpoint(endpoint: str) -> None:
-    parsed = urlparse(endpoint)
-    host = (parsed.hostname or "").lower()
+    try:
+        parsed = urlparse(endpoint)
+        host, port = (parsed.hostname or "").lower(), parsed.port
+    except ValueError:  # not a URL at all
+        parsed, host, port = None, "", None
     known = host in PUSH_HOSTS or host.endswith(PUSH_HOST_SUFFIXES)
-    if parsed.scheme != "https" or parsed.port not in (None, 443) or not known:
+    if parsed is None or parsed.scheme != "https" or port not in (None, 443) or not known:
         raise AppError(422, "bad_push_endpoint", "That push subscription isn't from a known push service.")
 
 

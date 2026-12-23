@@ -27,8 +27,15 @@ from ..cadence import layer_for_cadence
 from ..config import get_settings
 from ..errors import AppError
 from ..models import AppUser, Block, Connection, ConnectionMember, Invite, TrackedContact
-from ..relationships import Relationship, reschedule, reset_engagement
+from ..relationships import (
+    Relationship,
+    lock_connections,
+    mark_left,
+    reschedule,
+    reset_engagement,
+)
 from ..security import hash_token, new_invite_token
+from .catchups import keep_entries
 
 
 @dataclass
@@ -210,14 +217,27 @@ def accept_invite(db: Session, token: str, viewer: AppUser, now: datetime, *,
                   preferred_cadence_days: int | None = None,
                   link_contact_id: uuid.UUID | None = None) -> tuple[Connection, TrackedContact]:
     """Returns the new connection and the viewer's own tracked contact for the inviter."""
-    invite = db.scalar(select(Invite).where(Invite.token_hash == hash_token(token)).with_for_update())
+    invite = find_by_token(db, token)
+    my_contact = previous = inviter_contact = None
+    if invite is not None:
+        # Every lock comes before the first check, in the usual order (see `lock_connections`).
+        _one_at_a_time(db, invite.inviter_id, viewer.id)
+        if link_contact_id is not None:
+            my_contact = db.scalar(
+                select(TrackedContact).where(TrackedContact.id == link_contact_id,
+                                             TrackedContact.owner_id == viewer.id).with_for_update()
+            )
+        else:
+            previous = contact_from_ended_connection(db, viewer, invite.inviter_id, lock=True)
+        inviter_contact = db.scalar(
+            select(TrackedContact).where(TrackedContact.id == invite.tracked_contact_id)
+            .with_for_update().execution_options(populate_existing=True)
+        )
+        invite = db.scalar(select(Invite).where(Invite.id == invite.id)
+                           .with_for_update().execution_options(populate_existing=True))
     state = landing_state(db, invite, viewer, now)
     if state != "valid" or invite is None:
         raise AppError(409, f"invite_{state}", "This invite isn't available any more.")
-
-    inviter_contact = db.scalar(
-        select(TrackedContact).where(TrackedContact.id == invite.tracked_contact_id).with_for_update()
-    )
     if inviter_contact is None or inviter_contact.connection_id is not None:
         raise AppError(409, "invite_used", "This invite isn't available any more.")
 
@@ -226,12 +246,7 @@ def accept_invite(db: Session, token: str, viewer: AppUser, now: datetime, *,
     if not 1 <= my_pref <= 730:
         raise AppError(422, "bad_cadence", "Pick a rhythm between a day and two years.")
 
-    previous = contact_from_ended_connection(db, viewer, invite.inviter_id, lock=True)
     if link_contact_id is not None:
-        my_contact = db.scalar(
-            select(TrackedContact).where(TrackedContact.id == link_contact_id,
-                                         TrackedContact.owner_id == viewer.id).with_for_update()
-        )
         if my_contact is None or my_contact.connection_id is not None:
             raise AppError(422, "bad_link_contact", "Pick someone who isn't already connected.")
         my_contact.cadence_days = my_pref
@@ -239,7 +254,8 @@ def accept_invite(db: Session, token: str, viewer: AppUser, now: datetime, *,
         # Staying close again after an earlier connection ended: keep the notes and history the
         # viewer already has rather than adding the same person twice.
         my_contact, old_member = previous
-        old_member.state, old_member.left_at = "left", now
+        keep_entries(db, my_contact, theirs_too=True)
+        mark_left(old_member, now)
         my_contact.cadence_days = my_pref
     else:
         from .contacts import _check_capacity
@@ -288,6 +304,13 @@ def accept_invite(db: Session, token: str, viewer: AppUser, now: datetime, *,
     return connection, my_contact
 
 
+def _one_at_a_time(db: Session, a: uuid.UUID, b: uuid.UUID) -> None:
+    """Two people can invite each other, and both say yes at the same moment. One of them has to
+    find out that they're already connected."""
+    pair = ":".join(sorted((str(a), str(b))))
+    db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"pair:{pair}", 0))))
+
+
 def contact_from_ended_connection(
     db: Session, viewer: AppUser, inviter_id: uuid.UUID, *, lock: bool = False,
 ) -> tuple[TrackedContact, ConnectionMember] | None:
@@ -305,6 +328,7 @@ def contact_from_ended_connection(
         .limit(1)
     )
     if lock:
+        lock_connections(db, db.scalars(stmt.with_only_columns(TrackedContact.connection_id)).all())
         stmt = stmt.with_for_update(of=TrackedContact)
     row = db.execute(stmt).first()
     return (row[0], row[1]) if row is not None else None

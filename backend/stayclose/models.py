@@ -253,6 +253,9 @@ class ConnectionMember(Base):
     last_nudge_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created_at()
     left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # What the other person goes on seeing them called, so that nothing they do afterwards, not even
+    # changing their name, reaches someone they left.
+    name_when_left: Mapped[str | None] = mapped_column(Text)
 
     connection: Mapped[Connection] = relationship(back_populates="members")
     user: Mapped[AppUser] = relationship(lazy="joined")

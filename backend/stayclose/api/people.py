@@ -111,10 +111,8 @@ def reach_out(contact_id: uuid.UUID, body: ReachOutIn, user: AppUser = Depends(c
 def log_catch_up(contact_id: uuid.UUID, body: CatchUpIn, user: AppUser = Depends(current_user),
                  db: Session = Depends(get_db), now: datetime = Depends(get_now)) -> dict:
     contact = contact_service.get_owned(db, user, contact_id, lock=True)
-    pending = contact_service.pending_catch_up(db, user, contact)
     catchup_service.record_catch_up(db, user, contact, occurred_on=body.occurred_on,
-                                    medium=body.medium or (pending.medium if pending else None),
-                                    now=now, pending=pending)
+                                    medium=body.medium, now=now)
     db.commit()
     return person_detail(db, user, contact, now)
 

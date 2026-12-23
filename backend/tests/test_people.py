@@ -95,11 +95,55 @@ def test_not_yet_discards_a_tap_without_counting_it(client, sf):
     assert client.get("/api/today").json()["due"][0]["display_name"] == "Alex"
 
 
+def test_there_is_one_question_per_person(client, sf, clock):
+    sign_in(client, sf, "sam@example.com", "Sam")
+    person = f"/api/people/{add_person(client, 'Alex', last_caught_up='long_ago')['id']}"
+    client.post(f"{person}/reach-out", json={"medium": "text"})
+    clock.advance(days=1)
+    client.post(f"{person}/reach-out", json={"medium": "call"})
+    [question] = client.get("/api/today").json()["confirmations"]
+    assert (question["medium"], question["occurred_on"]) == ("call", "2026-03-03")
+
+    assert client.post(f"/api/catch-ups/{question['id']}/confirm").json()["confirmations"] == []
+    assert client.post(f"/api/catch-ups/{question['id']}/confirm").status_code == 404  # from another tab
+    assert [h["medium"] for h in client.get(person).json()["history"]] == ["call"]
+
+
+def test_logging_a_catch_up_answers_the_question_about_it(client, sf):
+    sign_in(client, sf, "sam@example.com", "Sam")
+    person = f"/api/people/{add_person(client, 'Alex', last_caught_up='long_ago')['id']}"
+    client.post(f"{person}/reach-out", json={"medium": "call"})
+    client.post(f"{person}/catch-ups", json={"occurred_on": "2026-02-01", "medium": "in_person"})
+    assert len(client.get("/api/today").json()["confirmations"]) == 1  # that was about another day
+    client.post(f"{person}/catch-ups", json={})
+    assert client.get("/api/today").json()["confirmations"] == []
+    assert [h["medium"] for h in client.get(person).json()["history"]] == ["call", "in_person"]
+
+
+def test_names_and_updates_stay_on_one_line(client, sf):
+    me = sign_in(client, sf, "sam@example.com", "Sam\r\n  Lee\x00")
+    assert me["display_name"] == "Sam Lee"
+    assert add_person(client, "Alex\n Tan\x07")["display_name"] == "Alex Tan"
+    status = client.put("/api/me/status", json={"availability": "open", "life_update": "New job\nsame me"})
+    assert status.json()["life_update"] == "New job same me"
+    blank = client.post("/api/people", json={"display_name": "\n\x00 ", "layer": 5})
+    assert blank.json()["error"]["code"] == "name_required"
+
+
 def test_not_this_week_needs_no_reason(client, sf):
     sign_in(client, sf, "sam@example.com", "Sam")
     person = add_person(client, "Alex", layer=5, last_caught_up="long_ago")
     detail = client.post(f"/api/people/{person['id']}/not-this-week").json()
     assert detail["state"] == "later" and detail["next_around"] == "2026-03-09"
+
+
+def test_an_older_catch_up_does_not_undo_not_this_week(client, sf):
+    sign_in(client, sf, "sam@example.com", "Sam")
+    person = f"/api/people/{add_person(client, 'Alex', layer=15, last_caught_up='long_ago')['id']}"
+    client.post(f"{person}/not-this-week")
+    older = client.post(f"{person}/catch-ups", json={"occurred_on": "2026-01-05"}).json()
+    assert older["state"] == "later" and older["next_around"] == "2026-03-09"
+    assert client.post(f"{person}/catch-ups", json={}).json()["next_around"] == "2026-04-01"
 
 
 def test_logging_a_past_catch_up_and_rejecting_future_ones(client, sf):
