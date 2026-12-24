@@ -6,9 +6,16 @@ import re
 from datetime import timedelta
 from html import unescape
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from stayclose.models import AnalyticsEvent, Connection, ConnectionMember, Invite, TrackedContact
+from stayclose.models import (
+    AnalyticsEvent,
+    AppUser,
+    Connection,
+    ConnectionMember,
+    Invite,
+    TrackedContact,
+)
 from stayclose.security import hash_token
 
 from .conftest import (
@@ -19,6 +26,7 @@ from .conftest import (
     make_client,
     sign_in,
     token_from_link,
+    visit_from_page,
 )
 
 BROWSER_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile Safari"
@@ -144,6 +152,73 @@ def test_invite_works_once(app, client, sf):
         assert len(db.scalars(select(ConnectionMember)).all()) == 2
 
 
+def test_a_guest_whose_answer_got_lost_still_gets_in(app, client, sf):
+    sign_in(client, sf, "sam@example.com", "Sam")
+    person = add_person(client, "Alex")
+    _, token = invite_for(client, person["id"])
+    guest = make_client(app)
+    form = {"name": "Alex", "rhythm": "7", "visit": visit_from_page(guest.get(f"/i/{token}"))}
+
+    # The first answer never arrives (a weak signal, or a second tap on the button), so neither
+    # does its cookie. The page is all the browser has.
+    accepted = make_client(app).post(f"/i/{token}/guest", data=form, follow_redirects=False)
+    assert guest.get("/api/me").status_code == 401
+    again = guest.post(f"/i/{token}/guest", data=form, follow_redirects=False)
+    assert again.status_code == 303 and again.headers["location"] == accepted.headers["location"]
+    assert guest.get("/api/me").json()["display_name"] == "Alex"
+    assert [p["display_name"] for p in client.get("/api/people").json()["people"]] == ["Alex"]
+    with sf() as db:
+        assert db.scalar(select(func.count()).select_from(AppUser)) == 2
+
+    # Opening the link again leads to Sam as well, until they stop staying close.
+    [sam] = guest.get("/api/people").json()["people"]
+    reopened = guest.get(f"/i/{token}", follow_redirects=False)
+    assert reopened.status_code == 303 and reopened.headers["location"] == f"/people/{sam['id']}"
+    guest.post(f"/api/connections/{sam['connection_id']}/leave", json={})
+    assert "already been used" in guest.get(f"/i/{token}").text
+
+
+def test_only_the_page_they_said_yes_on_leads_back_in(app, client, sf):
+    sign_in(client, sf, "sam@example.com", "Sam")
+    _, token = invite_for(client, add_person(client, "Alex")["id"])
+    guest, onlooker = make_client(app), make_client(app)
+    page, other_page = guest.get(f"/i/{token}"), onlooker.get(f"/i/{token}")
+    assert "set-cookie" not in page.headers  # looking at an invite leaves nothing behind
+    seen = visit_from_page(page)
+
+    # The browser never chooses the session, and the page doesn't give it away.
+    planted = "a" * len(seen)
+    guest.cookies.set("sc_session", planted)
+    accepted = guest.post(f"/i/{token}/guest", data={"name": "Alex", "rhythm": "7", "visit": seen},
+                          follow_redirects=False)
+    session = accepted.cookies["sc_session"]
+    assert session not in (planted, seen) and len(session) == len(planted)
+    for guess in (planted, seen):
+        assert make_client(app).get("/api/me", headers={"Cookie": f"sc_session={guess}"}).status_code == 401
+
+    for value in (visit_from_page(other_page), "", "a guess"):
+        refused = onlooker.post(f"/i/{token}/guest", follow_redirects=False,
+                                data={"name": "Mallory", "rhythm": "7", "visit": value})
+        assert refused.status_code == 409 and "set-cookie" not in refused.headers
+
+    # Nor does it lead back in once they've signed out.
+    make_client(app).post("/api/auth/logout", headers={"Cookie": f"sc_session={session}"})
+    late = onlooker.post(f"/i/{token}/guest", data={"name": "Alex", "rhythm": "7", "visit": seen},
+                         follow_redirects=False)
+    assert late.status_code == 409 and "set-cookie" not in late.headers
+
+
+def test_saying_yes_twice_leads_to_the_person(app, client, sf):
+    sign_in(client, sf, "sam@example.com", "Sam")
+    _, token = invite_for(client, add_person(client, "Alex")["id"])
+    alex = make_client(app)
+    sign_in(alex, sf, "alex@example.com", "Alex")
+    first, second = (alex.post(f"/i/{token}/accept", data={"rhythm": "7"}, follow_redirects=False)
+                     for _ in range(2))
+    assert (first.status_code, second.status_code) == (303, 303)
+    assert first.headers["location"] == second.headers["location"]
+
+
 def test_expiry_then_a_90_day_cooldown(app, client, sf, clock):
     sign_in(client, sf, "sam@example.com", "Sam")
     person = add_person(client, "Alex")
@@ -195,7 +270,9 @@ def test_a_link_never_shows_how_it_was_received(app, client, sf, clock):
         answers = [client.get(f"/api/people/{person_id}").json()["invite"]]
         for browser in (client, make_client(app)):
             page = browser.get(f"/i/{token}")
-            answers += [page.status_code, re.sub(r'nonce="[^"]+"', "", page.text.replace(token, ""))]
+            # Two values are random in every copy of the page.
+            same = re.sub(r'(nonce|name="visit" value)="[\w-]+"', r"\1", page.text.replace(token, ""))
+            answers += [page.status_code, same]
         return answers
 
     for days, state, own_page in ((0, "sent", "This is your own invite"),

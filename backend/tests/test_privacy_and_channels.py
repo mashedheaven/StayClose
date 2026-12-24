@@ -6,7 +6,8 @@ import hashlib
 
 import pytest
 import requests
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import DBAPIError
 
 from stayclose.channels import webpush as webpush_module
 from stayclose.config import get_settings
@@ -320,3 +321,9 @@ def test_the_built_app_is_served_with_the_right_caching(tmp_path, monkeypatch, c
 def test_text_the_database_cannot_store_is_refused(client, sf):
     response = client.post("/api/auth/magic-link", json={"email": "sam@example.com", "next": "/a\x00b"})
     assert response.status_code == 422 and response.json()["error"]["code"] == "invalid"
+
+
+def test_a_database_error_leaves_out_the_values_of_the_statement(db):
+    with pytest.raises(DBAPIError) as refused:
+        db.execute(text("SELECT no_such_column WHERE :name = ''"), {"name": "Alex"})
+    assert "no_such_column" in str(refused.value) and "Alex" not in str(refused.value)

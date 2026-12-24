@@ -13,7 +13,15 @@ from sqlalchemy import func, select, text
 from stayclose.models import CatchUp, Connection, Reminder, ReminderChannel, TrackedContact
 from stayclose.scheduler import TickResult, plan
 
-from .conftest import add_person, connect_pair, make_client, sign_in
+from .conftest import (
+    add_person,
+    connect_pair,
+    last_link,
+    make_client,
+    sign_in,
+    token_from_link,
+    visit_from_page,
+)
 
 
 def outcome(call: Callable) -> int | str:
@@ -140,7 +148,7 @@ def test_an_old_invite_tab_while_a_friend_logs_a_catch_up(app, sf, clock):
         sf, jamies_contact,
         partial(accept, data={"rhythm": "7", "link_contact_id": jamies_id}),
         partial(alex.post, f"/api/people/{person['id']}/catch-ups", json={"medium": "call"}),
-    ) == [409, 200]
+    ) == [303, 200]  # it leads to Alex, as it did the first time
 
 
 def test_removing_someone_while_their_reminder_goes_out(app, client, sf, clock):
@@ -181,6 +189,32 @@ def test_a_clash_asks_to_try_again(client, sf):
     assert held_up_at(
         sf, channel, partial(client.delete, f"/api/channels/{channel.id}"), turning_off) == [204, 409]
     assert turning_off().status_code == 404  # the second try finds out why
+
+
+def test_two_sign_in_links_for_one_new_address(app, client, sf):
+    for n in range(5):
+        email = f"new{n}@example.com"
+        links = []
+        for _ in range(2):
+            client.post("/api/auth/magic-link", json={"email": email})
+            links.append(token_from_link(last_link(sf, email)))
+        browsers = [make_client(app), make_client(app)]
+        assert at_once(*(partial(browser.post, "/api/auth/magic-link/verify", json={"token": link})
+                         for browser, link in zip(browsers, links, strict=True))) == [200, 200]
+        first, second = (browser.get("/api/me").json() for browser in browsers)
+        assert first["email"] == second["email"] == email and first["id"] == second["id"]
+
+
+def test_a_guest_tapping_yes_twice(app, client, sf):
+    sign_in(client, sf, "sam@example.com", "Sam")
+    for n in range(5):
+        person = add_person(client, f"Guest {n}")
+        invite = client.post(f"/api/people/{person['id']}/invite").json()["url"].rsplit("/", 1)[1]
+        taps = [make_client(app), make_client(app)]
+        form = {"name": "Alex", "rhythm": "7", "visit": visit_from_page(taps[0].get(f"/i/{invite}"))}
+        assert at_once(*(partial(tap.post, f"/i/{invite}/guest", follow_redirects=False, data=form)
+                         for tap in taps)) == [303, 303]
+        assert [tap.get("/api/me").status_code for tap in taps] == [200, 200]
 
 
 def test_two_people_accepting_each_others_invites(app, sf, clock):

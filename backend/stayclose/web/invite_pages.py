@@ -24,7 +24,8 @@ from ..db import get_db
 from ..errors import AppError
 from ..models import AppUser, Invite, TrackedContact
 from ..relationships import Relationship
-from ..services.auth import create_session, request_magic_link
+from ..security import SESSION_COOKIE, new_token
+from ..services.auth import create_session, guest_session_token, request_magic_link, resolve_session
 from ..services.connections import block_user
 from ..services.invites import (
     accept_invite,
@@ -103,6 +104,7 @@ def _context(db: Session, token: str, invite: Invite | None, viewer: AppUser | N
         "link_options": link_options,
         "reconnecting": reconnecting,
         "contact_name": contact_name,
+        "visit": new_token(),
         "message": message,
         "og_title": f"{inviter} would like to stay close with you" if inviter and state == "valid"
                     else "An invite to StayClose",
@@ -135,12 +137,35 @@ def _rhythm(value: int) -> int:
     return value
 
 
+def _their_person(db: Session, invite: Invite | None, viewer: AppUser | None) -> str | None:
+    """Where the invite led whoever accepted it, while they're still staying close."""
+    if invite is None or viewer is None or invite.accepted_by != viewer.id or invite.connection_id is None:
+        return None
+    contact_id = db.scalar(select(TrackedContact.id).where(
+        TrackedContact.owner_id == viewer.id, TrackedContact.connection_id == invite.connection_id))
+    return f"/people/{contact_id}" if contact_id else None
+
+
+def _already_in(db: Session, token: str, session_token: str | None, now: datetime) -> Response | None:
+    """For someone who said yes and didn't hear back, so they tried again: they tapped twice, or
+    the answer got lost on the way."""
+    viewer = _usable(resolve_session(db, session_token, now))
+    person = _their_person(db, find_by_token(db, token), viewer)
+    if person is None or session_token is None:
+        return None
+    response = RedirectResponse(f"{person}?welcome=1", status_code=303)
+    set_session_cookie(response, session_token)
+    return response
+
+
 @router.get("/i/{token}")
 def invite_page(token: str, request: Request, db: Session = Depends(get_db),
                 now: datetime = Depends(get_now),
                 viewer: AppUser | None = Depends(optional_user)) -> Response:
     viewer = _usable(viewer)
     invite = find_by_token(db, token)
+    if (person := _their_person(db, invite, viewer)) is not None:
+        return RedirectResponse(person, status_code=303)
     state = landing_state(db, invite, viewer, now)
     if state == "valid" and invite is not None:
         mark_opened(db, invite, request.headers.get("user-agent"), now)
@@ -163,6 +188,8 @@ def accept(token: str, request: Request, rhythm: int = Form(...), link_contact_i
                                       link_contact_id=link_id)
     except (AppError, ValueError) as exc:
         db.rollback()
+        if (response := _already_in(db, token, request.cookies.get(SESSION_COOKIE), now)) is not None:
+            return response
         invite = find_by_token(db, token)
         state = landing_state(db, invite, viewer, now)
         message = exc.message if isinstance(exc, AppError) else "Something didn't look right."
@@ -173,12 +200,15 @@ def accept(token: str, request: Request, rhythm: int = Form(...), link_contact_i
 
 @router.post("/i/{token}/guest")
 def accept_as_guest(token: str, request: Request, name: str = Form(""), rhythm: int = Form(...),
-                    tz: str = Form(""), db: Session = Depends(get_db),
+                    tz: str = Form(""), visit: str = Form(""), db: Session = Depends(get_db),
                     now: datetime = Depends(get_now),
                     viewer: AppUser | None = Depends(optional_user)) -> Response:
     viewer = _usable(viewer)
     if viewer is not None:
         return accept(token, request, rhythm, "", db, now, viewer)
+    session_token = guest_session_token(token, visit)
+    if (response := _already_in(db, token, session_token, now)) is not None:
+        return response
     invite = find_by_token(db, token)
     state = landing_state(db, invite, None, now)
     name = clean_name(name)
@@ -194,9 +224,11 @@ def accept_as_guest(token: str, request: Request, name: str = Form(""), rhythm: 
     try:
         user = create_user(db, now=now, display_name=name, is_guest=True, timezone=timezone)
         _, my_contact = accept_invite(db, token, user, now, preferred_cadence_days=_rhythm(rhythm))
-        session_token = create_session(db, user, now)
+        create_session(db, user, now, session_token)
     except AppError as exc:
         db.rollback()
+        if (response := _already_in(db, token, session_token, now)) is not None:
+            return response
         return _render(request, _context(db, token, find_by_token(db, token), None,
                                          landing_state(db, find_by_token(db, token), None, now),
                                          now, exc.message), 409)

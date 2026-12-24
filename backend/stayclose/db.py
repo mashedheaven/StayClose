@@ -14,7 +14,8 @@ _session_factory: sessionmaker[Session] | None = None
 
 
 def make_engine(url: str) -> Engine:
-    return create_engine(url, pool_pre_ping=True)
+    # Errors end up in the logs, so they don't show the values a statement was called with.
+    return create_engine(url, pool_pre_ping=True, hide_parameters=True)
 
 
 def configure(url: str | None = None) -> None:

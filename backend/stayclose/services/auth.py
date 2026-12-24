@@ -8,6 +8,9 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import json
 import re
 import uuid
@@ -110,6 +113,8 @@ def verify_magic_link(db: Session, token: str, now: datetime) -> tuple[AppUser, 
                        "This sign-in link has expired or was already used. Ask for a new one.")
     row.consumed_at = now
     assert row.email
+    # Someone new may open two links at the same moment, and only one of them can create the account.
+    db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"email:{row.email}", 0))))
     existing = db.scalar(select(AppUser).where(AppUser.email == row.email))
 
     if row.purpose == "verify_email":
@@ -132,8 +137,20 @@ def verify_magic_link(db: Session, token: str, now: datetime) -> tuple[AppUser, 
 # --- Sessions ---------------------------------------------------------------------------------
 
 
-def create_session(db: Session, user: AppUser, now: datetime) -> str:
-    token = new_token()
+def guest_session_token(invite_token: str, visit: str) -> str:
+    """The session for whoever says yes on one copy of an invite page (`visit` is a random value in
+    its form). A guest account has no other way in, so the same copy always leads to the same
+    session: a second tap, or trying again after the answer got lost, finds the account the first
+    one made. The page doesn't give the session away, because working it out takes our key."""
+    if not visit:
+        return new_token()
+    seed = f"stayclose:guest-session:v1:{invite_token}:{visit}"
+    mac = hmac.new(get_settings().master_key_bytes(), seed.encode("utf-8"), hashlib.sha256)
+    return base64.urlsafe_b64encode(mac.digest()).decode("ascii").rstrip("=")
+
+
+def create_session(db: Session, user: AppUser, now: datetime, token: str | None = None) -> str:
+    token = token or new_token()
     db.add(
         UserSession(
             user_id=user.id,

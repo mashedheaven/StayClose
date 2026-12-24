@@ -118,6 +118,13 @@ def token_from_link(link: str) -> str:
     return match.group(1)
 
 
+def visit_from_page(page) -> str:
+    """The value in an invite page's guest form that tells one copy of the page from another."""
+    match = re.search(r'name="visit" value="([\w-]{43})"', page.text)
+    assert match, "no guest form on this page"
+    return match.group(1)
+
+
 def sign_in(client: TestClient, sf, email: str, name: str | None = None,
             timezone: str = "Asia/Singapore") -> dict:
     assert client.post("/api/auth/magic-link", json={"email": email}).status_code == 202
