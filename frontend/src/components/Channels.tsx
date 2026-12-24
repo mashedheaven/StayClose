@@ -16,9 +16,10 @@ const KIND: Record<Channel["kind"], { icon: IconName; name: string }> = {
   email: { icon: "mail", name: "Email" },
 };
 
-/** The hash of this browser's push subscription, so its own channel can be recognised. */
-function useThisDevicePush(): string | null {
-  const [hash, setHash] = useState<string | null>(null);
+/** The hash of this browser's push subscription, so its own channel can be recognised. Null if it has
+ * none, undefined until that's known. */
+function useThisDevicePush(): string | null | undefined {
+  const [hash, setHash] = useState<string | null>();
   const channels = useChannels();
   useEffect(() => {
     let cancelled = false;
@@ -50,7 +51,7 @@ function Row({ icon, title, detail, trailing, children }: { icon: IconName; titl
 }
 
 /** A channel that's connected. "On" opens the few things you can do with it. */
-function ConnectedRow({ channel, title, detail, backupFor }: { channel: Channel; title: string; detail: string; backupFor: string | null }) {
+function ConnectedRow({ channel, title, detail, backupFor, reconnect }: { channel: Channel; title: string; detail: string; backupFor: string | null; reconnect?: { start: () => void; busy: boolean } }) {
   const client = useQueryClient();
   const toast = useToast();
   const panel = useId();
@@ -71,14 +72,17 @@ function ConnectedRow({ channel, title, detail, backupFor }: { channel: Channel;
     mutationFn: () => api.post(`/api/channels/${channel.id}/test`),
     onSuccess: () => toast("Sent a test message"),
     onError,
+    // It may have started working again, or been switched off for good.
+    onSettled: () => client.invalidateQueries({ queryKey: keys.channels }),
   });
-  const busy = update.isPending || remove.isPending;
+  const busy = update.isPending || remove.isPending || Boolean(reconnect?.busy);
+  const gaveUp = !channel.enabled && channel.last_error; // switched off by the server, not the user
 
   return (
     <Row
       icon={KIND[channel.kind].icon}
       title={title}
-      detail={detail}
+      detail={gaveUp ? "Switched off, because messages stopped getting through" : detail}
       trailing={
         channel.enabled ? (
           <button
@@ -93,7 +97,7 @@ function ConnectedRow({ channel, title, detail, backupFor }: { channel: Channel;
             <Icon name="down" size={12} stroke={2.2} className={cx("-mr-0.5 opacity-70 transition", open && "rotate-180")} />
           </button>
         ) : (
-          <Button size="sm" variant="tonal" busy={busy} onClick={() => update.mutate({ enabled: true })}>Turn on</Button>
+          <Button size="sm" variant="tonal" busy={busy} onClick={() => (gaveUp && reconnect ? reconnect.start() : update.mutate({ enabled: true }))}>Turn on</Button>
         )
       }
     >
@@ -134,6 +138,7 @@ export function Channels() {
     mutationFn: async () => {
       if (!vapid) throw new Error("Push notifications aren't set up on this server yet.");
       const subscription = await subscribeToPush(vapid);
+      if (here) await api.del(`/api/channels/${here.id}`); // it stopped working, and this replaces it
       return api.post<{ channels: Channel[] }>("/api/channels/webpush", { subscription, label: deviceLabel() });
     },
     onSuccess: (data) => {
@@ -172,7 +177,7 @@ export function Channels() {
   const list = channels.data ?? []; // until it loads, nothing below is shown: a guess would be wrong
   const primary = list.find((c) => c.primary);
   const backupFor = (channel: Channel) => (primary && primary.id !== channel.id ? KIND[primary.kind].name : null);
-  const here = list.find((c) => c.kind === "webpush" && deviceHash !== null && c.endpoint_hash === deviceHash);
+  const here = list.find((c) => c.kind === "webpush" && deviceHash && c.endpoint_hash === deviceHash);
   const elsewhere = list.filter((c) => c.kind === "webpush" && c.id !== here?.id);
   const chat = list.find((c) => c.kind === "telegram");
   const email = list.find((c) => c.kind === "email");
@@ -190,7 +195,8 @@ export function Channels() {
     unsupported: "This browser can't show notifications",
   }[support];
 
-  if (!channels.data) return channels.error ? <LoadError error={channels.error} onRetry={() => void channels.refetch()} /> : <Spinner />;
+  if (channels.error && !channels.data) return <LoadError error={channels.error} onRetry={() => void channels.refetch()} />;
+  if (!channels.data || deviceHash === undefined) return <Spinner />;
   return (
     <>
       <ul className="divide-y divide-line">
@@ -200,6 +206,7 @@ export function Channels() {
             title={deviceTitle}
             detail={!here.enabled ? "Turned off" : here.primary && me.data ? `Arrives ${arrival(me.data)}` : "On this device"}
             backupFor={backupFor(here)}
+            reconnect={{ start: () => push.mutate(), busy: push.isPending }}
           />
         ) : (
           <Row

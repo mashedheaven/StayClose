@@ -9,7 +9,9 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
-from sqlalchemy.exc import DataError
+from psycopg.errors import DeadlockDetected
+from sqlalchemy.exc import DataError, OperationalError
+from sqlalchemy.orm.exc import StaleDataError
 
 from .api import auth, channels, me, people, social, system, telegram
 from .clock import Clock, SystemClock
@@ -95,6 +97,18 @@ def create_app(clock: Clock | None = None, rng: random.Random | None = None) -> 
         return JSONResponse(
             {"error": {"code": "invalid", "message": "Something in there can't be saved."}},
             status_code=422,
+        )
+
+    @app.exception_handler(StaleDataError)
+    @app.exception_handler(OperationalError)
+    async def clash(_: Request, exc: StaleDataError | OperationalError) -> JSONResponse:
+        """Another request removed or locked what this one was changing."""
+        if isinstance(exc, OperationalError) and not isinstance(exc.orig, DeadlockDetected):
+            raise exc
+        log.warning("two requests clashed: %s", type(exc).__name__)
+        return JSONResponse(
+            {"error": {"code": "clash", "message": "That just changed somewhere else. Please try again."}},
+            status_code=409,
         )
 
     for router in (auth.router, me.router, people.router, social.router, channels.router,

@@ -15,11 +15,11 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select, union
 from sqlalchemy.orm import Session
 
 from .cadence import effective_cadence
-from .models import AppUser, Connection, ConnectionMember, TrackedContact
+from .models import AppUser, CatchUp, Connection, ConnectionMember, TrackedContact
 from .scheduling import (
     DigestPrefs,
     anchor_date,
@@ -211,11 +211,24 @@ def lock_connections(db: Session, connection_ids: Iterable[uuid.UUID | None]) ->
     A change to a shared relationship reaches both people's contacts. If each request locked its
     own person's contact and then wanted the other's, two friends logging a catch-up at the same
     moment would deadlock. So everything takes its locks in one order: connections (by id), then
-    contacts, then invites."""
+    contacts, then what belongs to them (catch-ups, reminders, invites)."""
     ids = {i for i in connection_ids if i is not None}
     if ids:
         db.execute(select(Connection.id).where(Connection.id.in_(ids)).order_by(Connection.id)
                    .with_for_update()).all()
+
+
+def lock_connections_behind(db: Session, contacts: ColumnElement[bool]) -> set[uuid.UUID | None]:
+    """The connections these contacts are in, and any whose shared log holds entries of theirs: when
+    someone leaves but keeps the contact, what they logged stays in the log their friend sees.
+    Returns what's locked."""
+    ids = set(db.scalars(union(
+        select(TrackedContact.connection_id).where(contacts),
+        select(CatchUp.connection_id).join(
+            TrackedContact, TrackedContact.id == CatchUp.tracked_contact_id).where(contacts),
+    )))
+    lock_connections(db, ids)
+    return ids
 
 
 def lock_connections_of(db: Session, user: AppUser) -> None:

@@ -38,7 +38,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import and_, delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
@@ -227,11 +227,6 @@ def dispatch(session_factory: sessionmaker[Session], now: datetime, result: Tick
             if user is None:
                 continue
             kind, outcome = deliver(db, list(user.channels), digest)
-            db.execute(
-                update(Reminder)
-                .where(Reminder.id.in_(reminder_ids))
-                .values(sent_at=now if outcome == "sent" else None, channel=kind, outcome=outcome)
-            )
             if outcome == "sent":
                 # Only a reminder that actually arrived can be "ignored". Logging a catch-up,
                 # reaching out or saying "not this week" resets the count.
@@ -242,6 +237,11 @@ def dispatch(session_factory: sessionmaker[Session], now: datetime, result: Tick
                 )
                 if nudge_ids:
                     db.execute(update(Nudge).where(Nudge.id.in_(nudge_ids)).values(delivered_at=now))
+            db.execute(
+                update(Reminder)
+                .where(Reminder.id.in_(reminder_ids))
+                .values(sent_at=now if outcome == "sent" else None, channel=kind, outcome=outcome)
+            )
         if outcome == "sent":
             result.digests_sent += 1
         else:
@@ -262,11 +262,13 @@ def _claim_and_build(
 ) -> tuple[Digest, list[uuid.UUID], list[uuid.UUID], list[uuid.UUID]] | None:
     """Returns (digest, reminder ids, contact ids, nudge ids), or None if nothing should go out."""
     user = db.get(AppUser, user_id)
+    waiting = and_(Reminder.user_id == user_id, Reminder.claimed_at.is_(None), Reminder.send_at <= now)
+    # People before their reminders, in the usual order (see `lock_connections`).
+    db.execute(select(TrackedContact.id)
+               .where(TrackedContact.id.in_(select(Reminder.tracked_contact_id).where(waiting)))
+               .order_by(TrackedContact.id).with_for_update())
     reminders = db.scalars(
-        select(Reminder)
-        .where(Reminder.user_id == user_id, Reminder.claimed_at.is_(None), Reminder.send_at <= now)
-        .order_by(Reminder.created_at)
-        .with_for_update()
+        select(Reminder).where(waiting).order_by(Reminder.created_at).with_for_update()
     ).all()
     if user is None or not reminders:
         return None

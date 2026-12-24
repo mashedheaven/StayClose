@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "./api";
-import { endpointHash } from "./device";
+import { endpointHash, subscribeToPush } from "./device";
 import { placeOnRings, polar, RINGS } from "./circle";
 import { avatarTone, firstName, formatDay, formatLongDay, formatToday, formatWeekday, inDays, initials, isoDate, plural, rhythmLabel, rhythmOptions, sentence, timingLabel, todayIn } from "./format";
 import { keys, queryClient, startSession } from "./queries";
@@ -141,12 +141,25 @@ describe("after signing in", () => {
   });
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+  queryClient.clear();
+});
+
+describe("turning on notifications", () => {
+  it("cancels a subscription that was left behind before making a new one", async () => {
+    const steps: string[] = [];
+    const subscription = (endpoint: string) => ({ toJSON: () => ({ endpoint }), unsubscribe: async () => steps.push(`cancelled ${endpoint}`) });
+    const pushManager = { getSubscription: async () => subscription("old"), subscribe: async () => (steps.push("subscribed"), subscription("new")) };
+    vi.stubGlobal("Notification", { requestPermission: async () => "granted" });
+    vi.stubGlobal("navigator", { serviceWorker: { ready: Promise.resolve({ pushManager }) } });
+    expect(await subscribeToPush("BPx_")).toEqual({ endpoint: "new" });
+    expect(steps).toEqual(["cancelled old", "subscribed"]);
+  });
+});
+
 describe("talking to the server", () => {
   const answer = (body: string, status = 200) => vi.stubGlobal("fetch", async () => new Response(body, { status }));
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    queryClient.clear();
-  });
 
   it("notices when the session has ended", async () => {
     startSession({ display_name: "Sam" } as Me);

@@ -39,25 +39,15 @@ export function deviceLabel(): string {
   return `${device} · ${browser}`;
 }
 
-function sameKey(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
-  if (!a) return false;
-  const left = new Uint8Array(a);
-  return left.length === b.length && left.every((byte, i) => byte === b[i]);
-}
-
 /** Must run inside a user gesture (a tap): browsers refuse permission prompts otherwise. */
 export async function subscribeToPush(vapidPublicKey: string): Promise<PushSubscriptionJSON> {
   const permission = await Notification.requestPermission();
   if (permission !== "granted") throw new Error("Notifications are blocked for this site. You can allow them in your browser settings.");
-  const registration = await navigator.serviceWorker.ready;
-  const key = urlBase64ToUint8Array(vapidPublicKey);
-  let existing = await registration.pushManager.getSubscription();
-  if (existing && !sameKey(existing.options.applicationServerKey, key)) {
-    // Made for an older server key: pushes to it would be rejected, so start afresh.
-    await existing.unsubscribe();
-    existing = null;
-  }
-  const subscription = existing ?? (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+  const { pushManager } = await navigator.serviceWorker.ready;
+  // One that's still here is a leftover: removed, no longer working, made for an older server key,
+  // or from whoever used this browser before. Using it again would bring its trouble back.
+  await (await pushManager.getSubscription())?.unsubscribe();
+  const subscription = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(vapidPublicKey) });
   return subscription.toJSON();
 }
 

@@ -20,7 +20,7 @@ from ..models import REACH_KINDS, AppUser, Connection, TrackedContact
 from ..relationships import (
     NOT_THIS_WEEK,
     Relationship,
-    lock_connections,
+    lock_connections_behind,
     reschedule,
     reset_engagement,
 )
@@ -45,7 +45,7 @@ class ContactInput:
 
 
 def get_owned(db: Session, user: AppUser, contact_id: uuid.UUID, *, lock: bool = False) -> TrackedContact:
-    """One of the user's people. Changes need `lock`, which also covers their connection."""
+    """One of the user's people. Changes need `lock`, which also covers their connections."""
     mine = and_(TrackedContact.id == contact_id, TrackedContact.owner_id == user.id)
     stmt = (
         select(TrackedContact).where(mine)
@@ -54,17 +54,14 @@ def get_owned(db: Session, user: AppUser, contact_id: uuid.UUID, *, lock: bool =
     if lock:
         stmt = stmt.with_for_update(of=TrackedContact).execution_options(populate_existing=True)
     while True:
-        connection_id = None
-        if lock:
-            connection_id = db.scalar(select(TrackedContact.connection_id).where(mine))
-            lock_connections(db, [connection_id])
+        locked = lock_connections_behind(db, mine) if lock else set()
         contact = db.scalar(stmt)
         if contact is None:
             raise not_found("That person")
-        if not lock or contact.connection_id == connection_id:
+        if not lock or contact.connection_id is None or contact.connection_id in locked:
             return contact
-        # They connected or parted while we waited. Nothing can change now that the contact is
-        # locked, so going round once more settles it.
+        # They connected while we waited. Nothing can change now that the contact is locked, so
+        # going round once more settles it.
 
 
 def list_owned(db: Session, user: AppUser) -> list[TrackedContact]:

@@ -6,7 +6,7 @@ import random
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..analytics import track
@@ -182,13 +182,14 @@ def set_presence(db: Session, user: AppUser, presence: str, now: datetime) -> No
 def reschedule_user_and_friends(db: Session, user: AppUser, now: datetime) -> None:
     """Recompute cursors for the user's own contacts and for friends' contacts of the user."""
     lock_connections_of(db, user)
-    own = db.scalars(select(TrackedContact).where(TrackedContact.owner_id == user.id)).all()
-    friend_contacts = db.scalars(
+    shared = select(ConnectionMember.connection_id).where(ConnectionMember.user_id == user.id)
+    contacts = db.scalars(
         select(TrackedContact)
-        .join(ConnectionMember, ConnectionMember.connection_id == TrackedContact.connection_id)
-        .where(ConnectionMember.user_id == user.id, TrackedContact.owner_id != user.id)
-    ).all()
-    for contact in [*own, *friend_contacts]:
+        .where(or_(TrackedContact.owner_id == user.id, TrackedContact.connection_id.in_(shared)))
+        .order_by(TrackedContact.id)
+        .with_for_update().execution_options(populate_existing=True)
+    )
+    for contact in contacts:
         reschedule(contact, now)
 
 

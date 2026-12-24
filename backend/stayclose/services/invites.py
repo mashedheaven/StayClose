@@ -30,6 +30,7 @@ from ..models import AppUser, Block, Connection, ConnectionMember, Invite, Track
 from ..relationships import (
     Relationship,
     lock_connections,
+    lock_connections_behind,
     mark_left,
     reschedule,
     reset_engagement,
@@ -222,6 +223,8 @@ def accept_invite(db: Session, token: str, viewer: AppUser, now: datetime, *,
     if invite is not None:
         # Every lock comes before the first check, in the usual order (see `lock_connections`).
         _one_at_a_time(db, invite.inviter_id, viewer.id)
+        lock_connections_behind(db, or_(TrackedContact.id == invite.tracked_contact_id, and_(
+            TrackedContact.id == link_contact_id, TrackedContact.owner_id == viewer.id)))
         if link_contact_id is not None:
             my_contact = db.scalar(
                 select(TrackedContact).where(TrackedContact.id == link_contact_id,

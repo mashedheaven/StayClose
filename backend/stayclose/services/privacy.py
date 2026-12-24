@@ -122,6 +122,10 @@ def export_user_data(db: Session, user: AppUser, now: datetime) -> dict[str, Any
 def request_deletion(db: Session, user: AppUser, now: datetime) -> datetime:
     """Returns when the account will be permanently deleted."""
     lock_connections_of(db, user)
+    holding_entries = select(CatchUp.tracked_contact_id).where(CatchUp.logged_by == user.id)
+    db.execute(select(TrackedContact.id)
+               .where(or_(TrackedContact.owner_id == user.id, TrackedContact.id.in_(holding_entries)))
+               .order_by(TrackedContact.id).with_for_update())
     user.deleted_at = now
     fallen_back: list[TrackedContact] = []
     for member in db.scalars(
@@ -163,7 +167,8 @@ def request_deletion(db: Session, user: AppUser, now: datetime) -> datetime:
 def restore_account(db: Session, user: AppUser, now: datetime) -> None:
     user.deleted_at = None
     db.flush()
-    for contact in db.scalars(select(TrackedContact).where(TrackedContact.owner_id == user.id)):
+    for contact in db.scalars(select(TrackedContact).where(TrackedContact.owner_id == user.id)
+                              .order_by(TrackedContact.id).with_for_update()):
         reschedule(contact, now)
     track(db, "account_restored", at=now, user_id=user.id)
 

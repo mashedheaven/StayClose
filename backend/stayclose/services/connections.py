@@ -34,6 +34,7 @@ from ..models import (
 )
 from ..relationships import (
     Relationship,
+    lock_connections_behind,
     lock_connections_of,
     mark_left,
     reschedule,
@@ -46,6 +47,9 @@ GOODBYE_MAX = 280
 
 
 def get_connection(db: Session, user: AppUser, connection_id: uuid.UUID) -> Connection:
+    """One of the user's connections, locked, along with the others their contact has entries in."""
+    lock_connections_behind(db, and_(TrackedContact.owner_id == user.id,
+                                     TrackedContact.connection_id == connection_id))
     conn = db.scalar(
         select(Connection)
         .where(Connection.id == connection_id)
