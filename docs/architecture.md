@@ -24,8 +24,8 @@ erDiagram
 | `app_user` | Account, time zone, digest time and frequency, quiet hours, visible status (`open` or `slow` plus a life update, with a *pending* change and the time it becomes visible), private `presence` (`active`, `quiet` or `away`), and the user's wrapped data key. |
 | `tracked_contact` | **A user's private record of one person, and that user's reminder schedule for them.** Name, layer, rhythm, encrypted handle and notes, `last_catch_up_on`, `snoozed_until`, the scheduler cursor `next_due_at` (partial index `WHERE next_due_at IS NOT NULL`), and cycle bookkeeping. `connection_id` is set when the relationship is mutual. |
 | `connection` | A consented two-sided relationship: `shared_cadence_days` (the slower preference), state, and an optional goodbye note. |
-| `connection_member` | One person's side of a connection: preferred rhythm, `share_status`, `allow_nudges` (off by default), pause state, and when they last sent a nudge. |
-| `catch_up` | One real-world catch-up: pending (from a tap) or confirmed. It is owned by the logger's tracked contact; `connection_id` marks it as shared, and `confirmed_by` records a merged second log. |
+| `connection_member` | One person's side of a connection: preferred rhythm, `share_status`, `allow_nudges` (off by default), pause state, when they last sent a nudge, and `name_when_left`, the name the other person goes on seeing after they leave. |
+| `catch_up` | One real-world catch-up: pending (from a tap) or confirmed. It is owned by the logger's tracked contact; `connection_id` marks it as shared, and `confirmed_by` records a merged second log. Entries stay in the shared log when their owner leaves, so the other person's history doesn't change, and move to that person if their contact is deleted. There is at most one pending question per person. |
 | `reminder` | One planned reminder. `UNIQUE (tracked_contact_id, cycle_due_date)` is the idempotency key. It also stores `send_at`, the claim and send times, the channel and the outcome. |
 | `invite` | `token_hash` (SHA-256 of a 128-bit token), expiry, opened, consumed, declined and revoked times. |
 | `block`, `nudge`, `status_event`, `analytics_event` | Safety, signals, an owner-only audit log, and funnel events that carry ids only. |
@@ -46,10 +46,19 @@ The research doc proposed putting `next_due_at` on `connection_member`. This bui
 
 1. **Is it resting?** Possible reasons are: the owner is deleted, quiet or away; the connection ended or the other side left; either side paused (until a known time, or indefinitely); or the friend is quiet or away. The owner sees plain words for their own reasons. For everything else they see only "Reminders resting", never who or why.
    When the other person has left, the connection still reads as resting (forever) and your own pause still shows as yours, so leaving can't be told apart from an endless pause.
-2. **What is the effective rhythm?** For private contacts it's the contact's own rhythm. For mutual ones it's `max(my_preference, shared)`, unless the other person allows nudges, in which case it's my own preference.
+2. **What is the effective rhythm?** For private contacts it's the contact's own rhythm. For mutual ones it's `max(my_preference, shared)`, unless the other person allows nudges, in which case it's my own preference. Someone who has left counts as not allowing them, just as their switch reads.
 3. **When is the next reminder?** It's the next unreminded *cycle* after the anchor (last catch-up plus rhythm, or later if snoozed), placed on a digest slot, and never earlier than the next upcoming slot.
 
 Every mutation (catch-up, snooze, rhythm change, pause, presence, leave, block, time zone change) calls `reschedule()` on the affected contacts, so the worker only ever needs `WHERE next_due_at <= now()`.
+
+### One order for locks
+
+A change to a shared relationship reaches both people's contacts, so two friends acting at the same moment could each hold what the other needs. Everything therefore takes its locks in one order: **connections** (by id), then **contacts**, then what belongs to them (catch-ups, reminders, invites). Two rules are easy to miss:
+
+- `get_owned(…, lock=True)` also locks connections the contact has *left*, because what its owner logged is still in the log the other person sees.
+- Accepting an invite first takes an advisory lock on the pair, since two people can invite each other.
+
+A clash that still gets through answers 409 and asks to try again. `test_concurrency.py` holds one row back to force each bad order, instead of hoping to hit it.
 
 ## Time: slots, cycles and quiet hours (`scheduling.py`)
 
@@ -67,7 +76,7 @@ All of this is pure functions with the clock passed in.
 
 1. `pg_try_advisory_xact_lock(user)`. If another worker holds it, skip this user and pick them up next tick. A per-user lock is what keeps the "at most three people per digest" cap correct with several workers; row locks alone can't.
 2. `SELECT … FROM tracked_contact WHERE owner_id = :u AND next_due_at <= now FOR UPDATE SKIP LOCKED`. A row the API is editing right now is simply picked up on the next tick.
-3. Re-evaluate each contact. Resting contacts park their cursor (until the pause ends, or `NULL`); contacts whose slot hasn't arrived move their cursor to the slot.
+3. Re-evaluate each contact. Resting contacts park their cursor (until the pause ends, or `NULL`); contacts whose slot hasn't arrived move their cursor to the slot. Someone with an open "Did you catch up?" question waits for the next slot, without using up the cycle.
 4. Sort the rest by how overdue they are relative to their own rhythm, then by layer. Count today's reminders and plan the remaining room (up to 3) with `INSERT … ON CONFLICT DO NOTHING`. Planned contacts advance to the next cycle; the others wait for the next slot.
 5. Nothing here counts as "ignored": only a delivered reminder can be (see Dispatch).
 
@@ -92,7 +101,7 @@ All of this is pure functions with the clock passed in.
 
 - **Magic links:** a 32-byte token, stored as SHA-256, single use, valid 15 minutes, rate-limited per address. The emailed link opens a page that redeems the token with a POST, so link scanners can't burn it. The request endpoint answers the same way whether or not an account exists.
 - **Passkeys:** `py_webauthn` with discoverable credentials, single-use challenges in `webauthn_challenge`, sign-count checks, and the user handle checked against the stored credential.
-- **Sessions:** a random cookie (`HttpOnly`, `SameSite=Lax`, `Secure` over https) stored hashed, with sliding 90-day expiry (extended at most weekly).
+- **Sessions:** a random cookie (`HttpOnly`, `SameSite=Lax`, `Secure` over https) stored hashed, with sliding 90-day expiry (extended at most weekly). A guest has no other way in, so theirs is worked out from a random value in the copy of the invite page they said yes on, using the master key: a second tap leads to the same account, and nobody can work it out from the page. The server never takes a session from a cookie it didn't set.
 - **CSRF:** cookie-authenticated unsafe requests must carry our own `Origin`, or a matching `Referer`. The webhook and the tick endpoint are exempt because they use their own secrets.
 
 ## Encryption
@@ -102,6 +111,8 @@ Each user has a random 256-bit data key, stored wrapped with AES-256-GCM under a
 ## Frontend
 
 React 19, React Router, TanStack Query, Tailwind 4 and SimpleWebAuthn. Mobile-first: one phone-width column, a floating tab bar, bottom sheets on native `<dialog>` (centred on wide screens), safe-area insets, and no red anywhere. Reach-out buttons open the deep link synchronously inside the tap (so mobile browsers keep the user gesture) and log the pending catch-up with a `keepalive` request. The invite screen lets the user edit the message, then hands it to the Web Share API, WhatsApp, Telegram or the clipboard; StayClose never sends it. The server keeps only the link's hash, so the link itself travels in that tab's history state: a reload keeps it, and opening the screen without it goes back to the person.
+
+When something can't be loaded, the screen says why and offers to try again; only a 401 counts as being signed out. The service worker (`public/sw.js`) keeps the app's page together with the files that page needs, and replaces both after a release, so the app still opens without a connection.
 
 The look lives in three places:
 

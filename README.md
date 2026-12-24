@@ -95,14 +95,14 @@ cd backend && STAYCLOSE_TEST_DATABASE_URL=postgresql+psycopg://stayclose:stayclo
 npm --prefix frontend test
 ```
 
-GitHub Actions runs both suites, `ruff`, a production build of the PWA, and a Docker build with a smoke test of the image on every push and pull request (`.github/workflows/ci.yml`).
+GitHub Actions runs both suites, `ruff`, a production build of the PWA, and a Docker build that runs the migrations, the worker and a smoke test from the image, on every push to `main` and every pull request (`.github/workflows/ci.yml`).
 
 Highlights:
 
 - **Time-travel scheduler tests.** An injected clock steps through 90 simulated days, checking one reminder per cycle, the three-per-digest cap and backlog drain, quiet hours across time zones, weekly digests, one digest per day, pause and resume, quiet mode, blocking, and channel fallback. A brute-force check compares the slot search against an exhaustive search over 400 random configurations, including time zones with daylight saving.
-- **Concurrency.** Four planners run against the same instant from separate threads; the per-digest cap still holds and no duplicate reminders appear.
+- **Concurrency.** Four planners run against the same instant from separate threads; the per-digest cap still holds and no duplicate reminders appear. Requests from both sides of a connection are run in every order that could deadlock.
 - **Real passkeys.** A software authenticator runs real WebAuthn ceremonies against `py_webauthn`: registration, sign-in, replay rejection, and rejection of a phishing origin.
-- **The safety promises are tested as behaviour.** Leaving reads exactly like an endless pause, a friend's pause date is never shown, "Thinking of you" waits out a pause and vanishes when a connection ends, and a shared browser stops getting the previous account's reminders.
+- **The safety promises are tested as behaviour.** Leaving reads exactly like an endless pause, whatever the other person tries next, a friend's pause date is never shown, "Thinking of you" waits out a pause and vanishes when a connection ends, and a shared browser stops getting the previous account's reminders.
 
 ## Deploying
 

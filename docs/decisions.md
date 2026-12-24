@@ -94,6 +94,46 @@ The invite page promises that the inviter won't be told if you say "Not now", an
 
 The tests compare everything an inviter can see (the app, their own link, and that link in a private window) after the friend ignores, opens, declines or blocks it.
 
+## Found while testing everything end to end
+
+Every screen was used in a real browser: in light and dark, offline, on slow networks, and with the clock moved through six weeks of reminders. Every endpoint was fed awkward input, and several clients used the same accounts at once. Fixes in the backend and in the frontend's shared code have regression tests. Fixes inside a screen were only checked in the browser, because the frontend has no component tests.
+
+**Privacy promises that leaked**
+
+18. **Leaving showed in what came next.** Catch-ups logged after leaving still reached the other person's history, and so did a new name or the contact being removed. Changing the rhythm, logging a catch-up or reading the export also gave an ended connection away. The shared log now stays as it was, under the name the person had when they left. A test tries everything the other person can do next, after every way of leaving, and compares it with an endless pause.
+19. **The next person on a shared browser saw the last one's friends** for a moment after signing in with a passkey. Signing in now clears whatever an earlier account left in the tab.
+20. **Blocking didn't always end the connection.** From an invite left open in another tab, the block was saved while the two stayed connected.
+21. **The Telegram bot's token was in the worker's logs.** The address of every request was logged, and Telegram's addresses contain the token.
+
+**Things that got lost or stuck**
+
+22. **Catch-ups both people had logged could vanish** for one of them after leaving, deleting an account, restoring it or staying close again. Each person now keeps what they logged.
+23. **Restoring a deleted account left people stuck** in a connection that had ended: resting for good, and impossible to invite again. Migration `0002` also releases anyone already stuck.
+24. **Requests from both sides could deadlock**, and one of them failed: two friends logging the same catch-up, or someone being removed while the worker wrote about them. Everything now takes its locks [in one order](architecture.md#one-order-for-locks).
+25. **Two requests at the same moment could trip over each other.** Two people accepting each other's invites ended up connected twice, and when someone new opened two sign-in links at once, one of them failed.
+26. **Tapping "Stay close" twice could lock a guest out.** On a slow connection the browser threw away the answer to the first tap, and with it the guest's only way into the account it had just made. The second tap then said the invite was already used. An answer that got lost on the way did the same. Trying again from the same page now leads back to that account.
+
+**Catch-ups and reminders**
+
+27. **"Did you catch up?" piled up**, one question per tap, and stayed after the catch-up was logged. There's now one question per person, and logging a catch-up answers it. Pressing "Caught up" twice counts once.
+28. **Reaching out just before the digest used up the whole cycle's reminder.** Now it only puts the reminder off, because the answer may be "Not yet".
+29. **"+N more in the app" didn't match the app**, and was missing from HTML emails.
+
+**In the browser**
+
+30. **No connection looked like being signed out.** Reloading while offline, or while the server had trouble, led to the sign-in page, and buttons pressed offline spun forever. Screens now say what's wrong and offer to try again.
+31. **After a new release, the app opened offline as a blank page.** The stored page was never updated, but the files it needs were. The two are now kept together.
+32. **Settings said one thing and did another.** Choosing the same hour for both ends of quiet hours silently switched them off, and a reminder time inside quiet hours was shown as if reminders would arrive then.
+33. **"This link has expired" was sometimes wrong.** It flashed by after tapping "Sign in", and appeared when the link just couldn't be checked.
+34. **Notifications that had stopped working couldn't be turned on again**, because the browser kept handing back the same dead subscription. Turning them on now always starts afresh.
+35. **Smaller ones:** changing mode wiped a half-written life update; logging a catch-up failed when the phone's date was ahead of the account's time zone; a bad `next` address, or any unexpected error, left a blank page; signing out in another tab led to a dead end; switches lagged on slow networks; very long names were cut off on small phones.
+
+**Operations**
+
+36. **`stayclose migrate` failed in the Docker image**, which couldn't find its own migrations, and with a `%` in the database password. GitHub Actions now runs the migrations and the worker from the image it builds.
+37. **People in India or Vietnam could get stuck on the welcome screen** when the app ran from the Docker image. Some browsers there report older zone names (`Asia/Calcutta`, `Asia/Saigon`) that the slim image doesn't include. `tzdata` is now a dependency.
+38. **Smaller hardening:** line breaks and NUL characters in names, malformed push subscriptions, unreachable push services and odd paths no longer cause errors; a missing asset is a 404 instead of the app's page; `telegram-poll` survives timeouts; and a trailing slash in `STAYCLOSE_APP_BASE_URL` no longer breaks links.
+
 ## Not built (by design, per the doc's MVP scope)
 
 Native apps or a Capacitor wrapper, WhatsApp Business API reminders, contact import (the Contact Picker is Android-only anyway), AI, payments and groups. Before building more, run the doc's validation: the fake-door invite test (kill criterion: under 20% acceptance), the concierge Telegram bot, and a price test. `stayclose metrics` reports the funnel those tests need.

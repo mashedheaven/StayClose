@@ -62,17 +62,38 @@ jobs:
     name: Docker image
     runs-on: ubuntu-latest
     needs: [backend, frontend]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: stayclose
+          POSTGRES_PASSWORD: stayclose
+          POSTGRES_DB: stayclose
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U stayclose"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v5
       - run: docker build --tag stayclose:ci .
-      - name: Smoke test (serves the API and the PWA from one origin)
+      - name: Production settings
         run: |
-          docker run --detach --name app --publish 8000:8000 \
-            --env STAYCLOSE_MASTER_KEY="$(openssl rand -base64 32)" \
-            --env STAYCLOSE_TASKS_TOKEN=ci \
-            --env STAYCLOSE_APP_BASE_URL=https://stayclose.example \
-            --env STAYCLOSE_EMAIL_BACKEND=smtp \
-            stayclose:ci
+          cat > app.env <<EOF
+          STAYCLOSE_DATABASE_URL=postgresql+psycopg://stayclose:stayclose@localhost:5432/stayclose
+          STAYCLOSE_MASTER_KEY=$(openssl rand -base64 32)
+          STAYCLOSE_TASKS_TOKEN=ci
+          STAYCLOSE_APP_BASE_URL=https://stayclose.example
+          STAYCLOSE_EMAIL_BACKEND=smtp
+          EOF
+      - name: Release step and worker (as in "Deploying" in the README)
+        run: |
+          docker run --rm --network host --env-file app.env stayclose:ci stayclose migrate
+          docker run --rm --network host --env-file app.env stayclose:ci stayclose tick
+      - name: Smoke test (serves the API, the PWA and invite pages from one origin)
+        run: |
+          docker run --detach --name app --network host --env-file app.env stayclose:ci
           for attempt in $(seq 1 30); do
             curl --fail --silent http://localhost:8000/healthz && break
             sleep 1
@@ -80,6 +101,7 @@ jobs:
           curl --fail --silent http://localhost:8000/healthz
           curl --fail --silent http://localhost:8000/ | grep --quiet 'id="root"'
           curl --fail --silent --output /dev/null http://localhost:8000/manifest.webmanifest
+          curl --silent http://localhost:8000/i/unknown | grep --quiet "This invite isn&#39;t available"
       - name: Container logs
         if: failure()
         run: docker logs app
